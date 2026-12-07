@@ -1,0 +1,70 @@
+# Atlante storico 3D – fase 1
+
+Globo 3D nel browser con i confini politici dal 123000 a.C. a oggi, cursore temporale,
+animazione su un intervallo e popup con la fonte di ogni territorio.
+
+## Avviarlo sul proprio PC
+Il file `app/index.html` non si apre con un doppio clic (il browser blocca la lettura dei dati locali):
+serve un piccolo server locale, già incluso.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/server.ps1
+```
+
+Poi aprire http://localhost:8765/ nel browser.
+
+## Struttura
+- `app/index.html` – l'applicazione (MapLibre GL JS 5, proiezione a globo)
+- `app/data/cshapes.json` – CShapes 2.0 semplificato (1886–2019)
+- `app/data/naturalearth.json` – Natural Earth 1:50M semplificato (dal 2020)
+- `app/data/cshapes_europe.json` – CShapes-Europe semplificato (Europa 1816–1885, anno per anno)
+- `app/data/hb_eu_<anno>.json` – le istantanee historical-basemaps 1815–1880 con l'area europea ritagliata
+- historical-basemaps (le altre istantanee, fino al 1880) è caricato online, da jsDelivr o in alternativa da GitHub
+- `tools/build.html` – rigenera i file in `app/data` dai dati originali in `raw/` (aprirlo con il server attivo; `build.html?step=europe` per la parte europea)
+- `tools/server.ps1` – server locale
+
+## Fonti e licenze
+- historical-basemaps – GPL-3.0 – https://github.com/aourednik/historical-basemaps
+- CShapes 2.0 e CShapes-Europe (ETH Zurigo) – CC BY-NC-SA 4.0, solo uso non commerciale – https://icr.ethz.ch/data/cshapes/
+- Natural Earth – pubblico dominio – https://www.naturalearthdata.com/
+- OpenHistoricalMap – CC0 – https://www.openhistoricalmap.org/
+- Wikidata (città e battaglie) – CC0 – https://www.wikidata.org/
+- Sfondo NASA Blue Marble tramite GIBS
+
+## Limiti noti
+- Prima del 1886 la mappa procede a istantanee: tra un'istantanea e la successiva resta ferma (in Europa dal 1816 i confini cambiano invece anno per anno).
+- Europa 1816–1885: ai margini del ritaglio sono possibili piccoli vuoti o sovrapposizioni; i frammenti costieri sotto i 3000 km² sono rimossi.
+- CShapes-Europe usa il nome dello Stato successore: "Germany" prima del 1871 è mostrato come "Prussia", "Austria-Hungary" prima del 1867 come "Impero austriaco" (il nome originale resta nel popup). Gli altri nomi sono in inglese come nel dataset.
+- CShapes usa nomi convenzionali (ad esempio "Russia (Soviet Union)" anche per il 1914).
+- Le geometrie di CShapes sono semplificate: a zoom molto alto i confini sono poco dettagliati.
+- Le coste dello sfondo sono quelle attuali.
+
+## Fase 2 – OpenHistoricalMap
+Sovrapposizione dai tile vettoriali di OpenHistoricalMap (CC0), filtrati per data nel browser:
+- Stati (livelli 1–2), Regioni (3–4, da zoom 3), Province (5–6, da zoom 6), attivabili dal pannello "Livelli"
+- clic su un nome OHM: validità, tipo, link alla scheda dell'oggetto su openhistoricalmap.org (dove sono le fonti)
+- OHM non fornisce le aree nei tile, solo linee e punti-nome: per questo i territori OHM non sono colorati
+- La qualità dipende dai contributori (esempio: la Repubblica Ambrosiana è datata 1449–1500, mentre storicamente durò dal 1447 al 1450)
+
+## Interfaccia
+- Anno: cursore, clic sull'anno grande per scriverlo (anche "300 a.C."), ⏮ ⏭ per saltare al cambiamento di confini precedente/successivo nell'area inquadrata
+- Evoluzione: da/a (⌖ prende l'anno mostrato), durata, pausa/ripresa, avanzamento sulla barra
+- Ricerca per nome (dati locali, poi su richiesta OpenHistoricalMap)
+- Link condivisibile: l'indirizzo contiene vista, anno, intervallo e livelli (`#vista=…&anno=…&da=…&a=…&l=b46`)
+- Pannelli richiudibili, guida (`?`), scorciatoie da tastiera, rispetto di "riduci animazioni" del sistema
+
+## Fase 3 – Città e battaglie da Wikidata
+File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati con `tools/build.html?step=wikidata`
+(interroga query.wikidata.org: rilanciarlo per aggiornare i dati).
+- Città: istanze di città, grande città, capitale, città antica, polis ecc. con almeno 25 voci Wikipedia.
+  Inizio = la più antica tra fondazione (P571, con preferenza per il rango "preferito") e prima attestazione (P1249); fine = scioglimento (P576).
+  Senza data documentata la città è mostrata solo dal 2020 (scelta prudente: non si inventano fondazioni).
+- Battaglie: battaglia, assedio, battaglia navale con coordinate e data (P585 o P580); conflitto da P361.
+  Visibili per una finestra di anni dopo la data (5 / 15 / 30 / 60 anni secondo l'epoca), sbiadendo; la precisione della data (giorno … millennio) è rispettata.
+- Livelli "Città" e "Battaglie" nel pannello; compaiono nella ricerca per nome; nel link condivisibile sono `c` e `x` dentro `l=`.
+- Limiti: nomi attuali (non storici), qualità e completezza variabili, alcune città divise in più schede per epoca (Bisanzio / Costantinopoli / Istanbul).
+
+## Online
+https://thereekz.github.io/Mappatempo/ (GitHub Pages, repository `thereekz/Mappatempo`).
+La cartella `raw/` (dati originali, CShapes 2.0 supera i 25 MB) non è pubblicata: si riscarica dalle fonti.
+Licenze dei dati: vedi `LICENZE.md`.

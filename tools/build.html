@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><title>Build dati</title>
+<!-- modules.js fornisce a mapshaper le dipendenze che in Node prende da npm (buffer, mproj, ...) -->
+<script src="https://cdn.jsdelivr.net/npm/mapshaper@0.8.21/www/modules.js"></script>
+<script>window.Buffer = window.modules.buffer.Buffer;</script>
+<script src="https://cdn.jsdelivr.net/npm/mapshaper@0.8.21/mapshaper.js"></script>
+</head><body style="font-family:monospace">
+<h3>Preparazione dati (CShapes 2.0 + Natural Earth)</h3>
+<pre id="log"></pre>
+<script>
+const log = (...a) => { document.getElementById('log').textContent += a.join(' ') + '\n'; console.log(...a); };
+
+// anno decimale da (anno, mese, giorno)
+function dec(y, m, d) {
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const start = Date.UTC(y, 0, 1), t = Date.UTC(y, m - 1, d);
+  return y + (t - start) / 86400000 / (leap ? 366 : 365);
+}
+const iso = (y, m, d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+
+async function simplify(fc, inName, cmd) {
+  const out = await mapshaper.applyCommands(`-i ${inName} ${cmd} -o out.json format=geojson precision=0.001`, { [inName]: JSON.stringify(fc) });
+  const v = out['out.json'];
+  return typeof v === 'string' ? v : new TextDecoder().decode(v);
+}
+async function save(name, text) {
+  const r = await fetch('/save/' + name, { method: 'POST', body: text });
+  log(`salvato ${name}: ${(text.length/1e6).toFixed(2)} MB -> ${r.status}`);
+}
+
+async function buildAll() {
+  // --- CShapes 2.0 (1886-2019) ---
+  log('carico CShapes 2.0...');
+  const cs = await (await fetch('/raw/CShapes-2.0.geojson')).json();
+  log('feature:', cs.features.length);
+  cs.features = cs.features.filter(f => f.geometry).map(f => {
+    const p = f.properties;
+    const s = dec(p.gwsyear, p.gwsmonth, p.gwsday);
+    // gwedate = ultimo giorno di validità; fine esclusiva = giorno dopo. Le ultime versioni arrivano al limite del dataset.
+    let e = dec(p.gweyear, p.gwemonth, p.gweday) + 1/365;
+    if (p.gweyear >= 2019 && p.gwemonth === 12) e = 2020;
+    return { type: 'Feature', geometry: f.geometry, properties: {
+      n: p.cntry_name, s: +s.toFixed(4), e: +e.toFixed(4),
+      sd: iso(p.gwsyear, p.gwsmonth, p.gwsday), ed: iso(p.gweyear, p.gwemonth, p.gweday),
+      cap: p.capname || '', gw: p.gwcode, p: 3, src: 'cshapes' } };
+  });
+  // 24% dei vertici (fase 1: 6%): dettaglio x4
+  const csOut = await simplify(cs, 'cs.json', '-simplify 24% weighted keep-shapes');
+  await save('cshapes.json', csOut);
+
+  // --- Natural Earth 50m (oggi) ---
+  log('carico Natural Earth...');
+  const ne = await (await fetch('/raw/ne_50m_admin_0_countries.geojson')).json();
+  ne.features = ne.features.map(f => {
+    const p = f.properties;
+    return { type: 'Feature', geometry: f.geometry, properties: {
+      n: p.NAME_IT || p.NAME, sov: p.SOVEREIGNT, s: 2020, e: 9999, p: 3, src: 'ne' } };
+  });
+  const neOut = await simplify(ne, 'ne.json', '-simplify 100%');   // nessuna semplificazione
+  await save('naturalearth.json', neOut);
+  log('FATTO');
+}
+// --- CShapes-Europe (1816-1885) + istantanee historical-basemaps con l'Europa ritagliata ---
+const CE_START = 1816, CS_START = 1886;
+// istantanee antiche mostrate in quel periodo e finestra di anni in cui ciascuna è visibile
+const HB_WIN = [[1815, 1816, 1871], [1871, 1871, 1872], [1872, 1872, 1873], [1873, 1873, 1878], [1878, 1878, 1879], [1879, 1879, 1880], [1880, 1880, 1886]];
+async function buildEurope() {
+  log('carico CShapes-Europe...');
+  const ce = await (await fetch('/raw/CShapes-Europe.geojson')).json();
+  const STATUS = { independent: 'indipendente', colony: 'colonia', occupied: 'occupato', protectorate: 'protettorato', mandate: 'mandato' };
+  // To è l'ultimo anno di validità (incluso): fine esclusiva = To + 1
+  ce.features = ce.features.filter(f => f.geometry && f.properties.From < CS_START && f.properties.To + 1 > CE_START).map(f => {
+    const p = f.properties;
+    return { type: 'Feature', geometry: f.geometry, properties: {
+      n: p.Name, s: Math.max(p.From, CE_START), e: Math.min(p.To + 1, CS_START), y0: p.From, y1: p.To,
+      st: STATUS[p.Status] || p.Status, cap: p.Capital || '', p: 3, src: 'cse' } };
+  });
+  log('versioni 1816-1885:', ce.features.length);
+  const ceOut = await simplify(ce, 'ce.json', '-simplify 60% weighted keep-shapes');
+  await save('cshapes_europe.json', ceOut);
+  const ceS = JSON.parse(ceOut);
+
+  for (const [snap, w0, w1] of HB_WIN) {
+    const hb = await (await fetch(`https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/world_${snap}.geojson`)).json();
+    // maschera = territori CShapes-Europe validi in almeno un anno della finestra, fusi in un'unica area
+    const mask = { type: 'FeatureCollection', features: ceS.features.filter(f => f.properties.s < w1 && f.properties.e > w0)
+      .map(f => ({ type: 'Feature', properties: {}, geometry: f.geometry })) };
+    const out = await mapshaper.applyCommands(
+      '-i hb.json mask.json combine-files -dissolve target=mask -erase mask target=hb -filter-slivers min-area=50km2 target=hb -o target=hb out.json format=geojson precision=0.0001',
+      { 'hb.json': JSON.stringify(hb), 'mask.json': JSON.stringify(mask) });
+    const v = out['out.json']; const txt = typeof v === 'string' ? v : new TextDecoder().decode(v);
+    await save(`hb_eu_${snap}.json`, txt);
+  }
+  log('FATTO (Europa)');
+}
+// --- Wikidata: città e battaglie ---
+const WDQS = 'https://query.wikidata.org/sparql';
+async function sparql(q, post = false) {
+  for (let tent = 1; tent <= 3; tent++) {
+    const r = post ? await fetch(WDQS, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/sparql-results+json' }, body: 'query=' + encodeURIComponent(q) })
+                   : await fetch(WDQS + '?format=json&query=' + encodeURIComponent(q));
+    if (r.ok) return (await r.json()).results.bindings;
+    log(`  WDQS ${r.status}, nuovo tentativo ${tent}...`); await new Promise(res => setTimeout(res, 5000 * tent));
+  }
+  throw new Error('WDQS non risponde');
+}
+const qid = uri => uri.split('/').pop();
+// "-0752-01-01T00:00:00Z" (anno astronomico: 0 = 1 a.C.) → anno della mappa (nessun anno 0: -753 = 753 a.C.)
+function wdYear(v) {
+  const m = v.match(/^([+-]?\d+)-(\d\d)-(\d\d)/); let a = parseInt(m[1], 10);
+  return { y: a <= 0 ? a - 1 : a, mo: +m[2], d: +m[3] };
+}
+function point(wkt) { const m = wkt.match(/^Point\(([-\d.eE]+) ([-\d.eE]+)\)$/); return m ? [+(+m[1]).toFixed(4), +(+m[2]).toFixed(4)] : null; } // scarta le coordinate non terrestri
+async function labels(ids) {
+  const out = new Map(), list = [...ids];
+  for (let i = 0; i < list.length; i += 1500) {
+    const rows = await sparql(`SELECT ?x ?it ?en WHERE { VALUES ?x { ${list.slice(i, i + 1500).map(q => 'wd:' + q).join(' ')} }
+      OPTIONAL { ?x rdfs:label ?it FILTER(LANG(?it)='it') } OPTIONAL { ?x rdfs:label ?en FILTER(LANG(?en)='en') } }`, true);
+    for (const r of rows) out.set(qid(r.x.value), (r.it || r.en || {}).value || '');
+    log(`  etichette ${Math.min(i + 1500, list.length)}/${list.length}`);
+  }
+  return out;
+}
+// tra più date per lo stesso oggetto: quella con rango "preferito", altrimenti la più antica
+function bestDate(rows, key, precKey) {
+  const c = rows.filter(r => r[key]).map(r => ({ ...wdYear(r[key].value), pr: +r[precKey].value, pref: r.rank && r.rank.value.endsWith('PreferredRank') }));
+  if (!c.length) return null;
+  const pool = c.some(x => x.pref) ? c.filter(x => x.pref) : c;
+  return pool.sort((a, b) => a.y - b.y || a.mo - b.mo || a.d - b.d)[0];
+}
+const iso2 = d => `${d.y}-${String(d.mo).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+
+async function buildWikidata() {
+  // Battaglie, assedi, battaglie navali con coordinate e data (P585 momento, o P580 inizio)
+  const TYPES = { Q178561: 'battaglia', Q188055: 'assedio', Q1261499: 'battaglia navale' };
+  const byId = new Map();
+  for (const [t, tn] of Object.entries(TYPES)) {
+    log(`query ${tn}...`);
+    const rows = await sparql(`SELECT ?b ?c ?t ?prec ?sl ?war WHERE {
+      ?b wdt:P31 wd:${t}; wdt:P625 ?c; wikibase:sitelinks ?sl.
+      ?b p:P585|p:P580 ?st. ?st psv:P585|psv:P580 ?tv. ?tv wikibase:timeValue ?t; wikibase:timePrecision ?prec.
+      OPTIONAL { ?b wdt:P361 ?war } }`);
+    log('  righe:', rows.length);
+    for (const r of rows) { const id = qid(r.b.value); if (!byId.has(id)) byId.set(id, { tn, rows: [] }); byId.get(id).rows.push(r); }
+  }
+  const warIds = new Set(); for (const v of byId.values()) for (const r of v.rows) if (r.war) warIds.add(qid(r.war.value));
+  log('battaglie distinte:', byId.size, '· guerre:', warIds.size);
+  const lab = await labels(new Set([...byId.keys(), ...warIds]));
+  const bf = [];
+  for (const [id, v] of byId) {
+    const r0 = v.rows[0], c = point(r0.c.value), dt = bestDate(v.rows, 't', 'prec');
+    if (!c || !dt) continue;
+    const wars = [...new Set(v.rows.filter(r => r.war).map(r => lab.get(qid(r.war.value))).filter(Boolean))].slice(0, 2);
+    bf.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {
+      id, n: lab.get(id) || id, t: v.tn, y: dt.y, pr: dt.pr, ...(dt.pr >= 10 ? { d: iso2(dt) } : {}),
+      ...(wars.length ? { w: wars.join(' · ') } : {}), sl: +r0.sl.value } });
+  }
+  await save('wd_battles.json', JSON.stringify({ type: 'FeatureCollection', features: bf.filter(f => f.properties.n !== f.properties.id) }));
+  await buildCities();
+}
+async function buildCities() {
+  // Città rilevanti (≥ 25 voci Wikipedia) con fondazione (P571) o prima attestazione (P1249) e scioglimento (P576)
+  log('query città...');
+  const crow = await sparql(`SELECT ?x ?c ?t ?prec ?rank ?w ?wprec ?d ?dprec ?sl WHERE {
+    VALUES ?type { wd:Q515 wd:Q1549591 wd:Q1637706 wd:Q5119 wd:Q15661340 wd:Q148837 wd:Q200250 }
+    ?x wdt:P31 ?type; wdt:P625 ?c; wikibase:sitelinks ?sl. FILTER(?sl >= 25)
+    OPTIONAL { ?x p:P571 ?st. ?st wikibase:rank ?rank; psv:P571 ?tv. ?tv wikibase:timeValue ?t; wikibase:timePrecision ?prec. FILTER(?rank != wikibase:DeprecatedRank) }
+    OPTIONAL { ?x p:P1249/psv:P1249 ?wv. ?wv wikibase:timeValue ?w; wikibase:timePrecision ?wprec. }
+    OPTIONAL { ?x p:P576/psv:P576 ?dv. ?dv wikibase:timeValue ?d; wikibase:timePrecision ?dprec. } }`);
+  const cBy = new Map(); for (const r of crow) { const id = qid(r.x.value); if (!cBy.has(id)) cBy.set(id, []); cBy.get(id).push(r); }
+  log('città distinte:', cBy.size);
+  const clab = await labels(new Set(cBy.keys()));
+  const cf = [];
+  for (const [id, rows] of cBy) {
+    const c = point(rows[0].c.value); if (!c || !clab.get(id)) continue;   // senza coordinate terrestri o senza nome
+    const inc = bestDate(rows, 't', 'prec'), att = bestDate(rows.map(r => ({ ...r, rank: null })), 'w', 'wprec');
+    // inizio = la più antica tra fondazione e prima attestazione
+    const st = inc && att ? (att.y < inc.y ? { ...att, k: 'a' } : { ...inc, k: 'f' }) : inc ? { ...inc, k: 'f' } : att ? { ...att, k: 'a' } : null;
+    const en = bestDate(rows.map(r => ({ ...r, rank: null })), 'd', 'dprec');
+    cf.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {
+      id, n: clab.get(id) || id, sl: +rows[0].sl.value,
+      ...(st ? { s: st.y, sp: st.pr, sk: st.k } : {}), ...(en ? { e: en.y + 1, ep: en.pr } : {}) } });
+  }
+  cf.sort((a, b) => b.properties.sl - a.properties.sl);
+  await save('wd_cities.json', JSON.stringify({ type: 'FeatureCollection', features: cf }));
+  log(`FATTO (Wikidata): ${cf.length} città (${cf.filter(f => f.properties.s !== undefined).length} datate)`);
+}
+
+const STEPS = { europe: buildEurope, wikidata: buildWikidata, cities: buildCities };
+const run = STEPS[new URLSearchParams(location.search).get('step')] || buildAll;
+run().catch(e => log('ERRORE', e && e.stack || e));
+</script></body></html>
