@@ -89,6 +89,7 @@
   .helpGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px 26px; }
   .helpClose { position: absolute; top: 14px; right: 14px; font-size: 18px; }
   .keys td { padding: 2px 10px 2px 0; color: #d6cfbf; vertical-align: top; }
+  .keys td:first-child { white-space: nowrap; }
   kbd { display: inline-block; min-width: 20px; text-align: center; padding: 1px 6px; border-radius: 5px; font: 600 11px var(--sans);
     background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.18); border-bottom-width: 2px; color: var(--fg); }
   #infoBtn { margin-top: 12px; width: 100%; background: transparent; border: 1px solid var(--glass-b); color: var(--fg);
@@ -256,7 +257,7 @@
   <div id="chip"><span class="dot" id="chipDot"></span><span id="source">…</span><span id="spinner"></span></div>
   <div id="searchBox">
     <svg viewBox="0 0 24 24" class="sIco"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 16l4.5 4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-    <input id="search" type="text" placeholder="Cerca uno Stato… ( / )" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="results" aria-label="Cerca uno Stato o un territorio">
+    <input id="search" type="text" placeholder="Cerca Stato, città, battaglia… ( / )" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="results" aria-label="Cerca uno Stato, una città o una battaglia">
     <div id="results" role="listbox"></div>
   </div>
   <div id="topBody">
@@ -299,7 +300,7 @@
           <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>cambiamento precedente / successivo</td></tr>
           <tr><td><kbd>Spazio</kbd></td><td>avvia / ferma l'animazione</td></tr>
           <tr><td><kbd>Y</kbd></td><td>scrivi un anno</td></tr>
-          <tr><td><kbd>/</kbd></td><td>cerca uno Stato per nome</td></tr>
+          <tr><td><kbd>/</kbd></td><td>cerca uno Stato, una città o una battaglia</td></tr>
           <tr><td><kbd>L</kbd></td><td>copia il link a questa vista</td></tr>
           <tr><td><kbd>H</kbd></td><td>nascondi / mostra i pannelli</td></tr>
           <tr><td><kbd>?</kbd></td><td>questa guida</td></tr>
@@ -609,6 +610,7 @@ function wdPrepare(kind, fc) {
   fc.features = fc.features.filter(f => f.properties.n !== f.properties.id);   // voci senza nome in italiano né in inglese
   for (const f of fc.features) {
     const p = f.properties;
+    p.n = p.n.replace(/[ꞌʼ’]/g, "'");   // apostrofi tipografici o «lettera saltillo» usati in alcune etichette
     if (kind === 'battle') { [p.bs, p.be] = wdRange(p.y, p.pr); }
     // tre livelli di importanza (numero di voci Wikipedia) per scegliere da che zoom mostrare il punto
     p.tier = kind === 'city' ? (p.sl >= 150 ? 0 : p.sl >= 70 ? 1 : 2) : (p.sl >= 25 ? 0 : p.sl >= 8 ? 1 : 2);
@@ -727,7 +729,11 @@ function loadHb(snap, eu = false) {
           c: colorFor(p.SUBJECTO || p.NAME), snap, src: 'hb' } };
       });
       if (!eu) hbLoaded.set(snap, fc);
-      return { fc, pts: makeLabels(fc) };
+      // un territorio diviso in più parti: un solo nome, sulla parte più grande (o su parti di grandezza simile)
+      const pts = makeLabels(fc), big = new Map();
+      for (const f of pts.features) big.set(f.properties.n, Math.max(big.get(f.properties.n) || 0, f.properties.a));
+      pts.features = pts.features.filter(f => f.properties.a >= 0.5 * big.get(f.properties.n));
+      return { fc, pts };
     }).catch(e => { hbCache.delete(key); throw e; }));
   }
   return hbCache.get(key);
@@ -747,9 +753,20 @@ function ceName(p) {
   if (p.n === 'Austria-Hungary' && p.e <= 1867) return 'Impero austriaco';
   return p.n;
 }
+// CShapes 2.0 usa nomi composti (Stato attuale + predecessore) per tutto il periodo: scelgo quello giusto per la data
+function csName(p) {
+  switch (p.n) {
+    case 'Germany (Prussia)': return 'Germany';
+    case 'Italy/Sardinia': return 'Italy';
+    case 'Turkey (Ottoman Empire)': return p.s < 1923.78 ? 'Ottoman Empire' : 'Turkey';
+    case 'Russia (Soviet Union)': return p.s < 1917.9 ? 'Russian Empire' : p.s < 1921 ? 'Soviet Russia' : p.s < 1991.96 ? 'Soviet Union' : 'Russia';
+  }
+  return p.n;
+}
 async function loadLocal(url, src) {
   const fc = await (await fetch(url)).json();
-  if (src === 'ce') for (const f of fc.features) { const n = ceName(f.properties); if (n !== f.properties.n) { f.properties.n0 = f.properties.n; f.properties.n = n; } }
+  const fix = { ce: ceName, cs: csName }[src];
+  if (fix) for (const f of fc.features) { const n = fix(f.properties); if (n !== f.properties.n) { f.properties.n0 = f.properties.n; f.properties.n = n; } }
   for (const f of fc.features) f.properties.c = colorFor(src === 'ne' ? f.properties.sov : f.properties.n);
   return fc;
 }
@@ -939,11 +956,26 @@ function renderResults(list, q, opts = {}) {
   box.innerHTML = html; box.classList.add('open'); $('search').setAttribute('aria-expanded', 'true');
 }
 function closeResults() { $('results').classList.remove('open'); $('search').setAttribute('aria-expanded', 'false'); }
+// i nomi storici nei dati sono quasi tutti in inglese: traduco le ricerche in italiano più comuni
+const IT_ALIAS = [['italia', 'italy'], ['regno d italia', 'italy'], ['germania', 'germany'], ['francia', 'france'], ['spagna', 'spain'],
+  ['inghilterra', 'england'], ['regno unito', 'united kingdom'], ['gran bretagna', 'united kingdom'], ['svizzera', 'switzerland'],
+  ['austria', 'austria'], ['impero austriaco', 'austria'], ['ungheria', 'hungary'], ['polonia', 'poland'], ['grecia', 'greece'],
+  ['turchia', 'turkey'], ['egitto', 'egypt'], ['cina', 'china'], ['giappone', 'japan'], ['stati uniti', 'united states'],
+  ['paesi bassi', 'netherlands'], ['olanda', 'netherlands'], ['belgio', 'belgium'], ['svezia', 'sweden'], ['norvegia', 'norway'],
+  ['danimarca', 'denmark'], ['portogallo', 'portugal'], ['jugoslavia', 'yugoslavia'], ['cecoslovacchia', 'czechoslovakia'],
+  ['unione sovietica', 'soviet union'], ['urss', 'soviet union'], ['russia', 'russia'], ['impero russo', 'russian empire'],
+  ['prussia', 'prussia'], ['sacro romano impero', 'holy roman empire'], ['impero romano', 'roman empire'],
+  ['impero ottomano', 'ottoman'], ['impero bizantino', 'byzantine'], ['impero mongolo', 'mongol'], ['persia', 'persia'],
+  ['impero persiano', 'persia'], ['regno di napoli', 'naples'], ['regno delle due sicilie', 'two sicilies'],
+  ['stato pontificio', 'papal'], ['stato della chiesa', 'papal'], ['venezia', 'venice'], ['repubblica di venezia', 'venice'],
+  ['sardegna', 'sardinia'], ['regno di sardegna', 'sardinia'], ['toscana', 'tuscany'], ['etiopia', 'ethiopia'], ['india', 'india']];
 function localSearch(q) {
   const nq = norm(q); if (!nq) return [];
   const all = localIndex.concat(hbIndex(), wdIndex);
-  return all.filter(r => r.k.includes(nq))
-    .sort((a, b) => (b.k.startsWith(nq) - a.k.startsWith(nq)) || (a.n.length - b.n.length))
+  const qs = [nq];
+  if (nq.length >= 3) for (const [it, en] of IT_ALIAS) if (it.startsWith(nq) || nq.startsWith(it + ' ') || nq === it) qs.push(en);
+  return all.filter(r => qs.some(x => r.k.includes(x)))
+    .sort((a, b) => (qs.some(x => b.k.startsWith(x)) - qs.some(x => a.k.startsWith(x))) || (a.n.length - b.n.length))
     .slice(0, 8);
 }
 let ohmCtl = null;
@@ -1186,6 +1218,7 @@ function popupHtml(f) {
     row('Fonte', '<a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">CShapes-Europe</a><br><span class="pp-k">ETH Zurigo · CC BY-NC-SA 4.0</span>');
   } else if (p.src === 'cshapes') {
     row('Validità', `${fmtDate(p.sd)} → ${fmtDate(p.ed)}`);
+    if (p.n0) row('Nome nel dataset', `${p.n0} <span class="pp-k">(nome composto usato da CShapes per tutto il periodo)</span>`);
     if (p.cap) row('Capitale', p.cap);
     row('Precisione', prec);
     row('Fonte', '<a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">CShapes 2.0</a><br><span class="pp-k">Schvitz et al. 2022</span>');
@@ -1214,6 +1247,8 @@ map.on('load', async () => {
   for (const src of ['hb', 'ce', 'cs', 'ne']) map.moveLayer(src + '-label');
   for (const g of Object.keys(OHM_GROUPS)) map.moveLayer(`ohm-t${g}`);
   addWd();   // punti sopra a tutto
+  // i nomi degli Stati hanno la precedenza su quelli di città e battaglie quando si sovrappongono
+  for (const src of ['hb', 'ce', 'cs', 'ne']) map.moveLayer(src + '-label');
 
   // un solo gestore per click e passaggio del mouse: prima battaglie e città, poi i nomi OHM, poi i territori principali
   const pick = pt => {
