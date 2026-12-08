@@ -64,6 +64,14 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - Livelli "Città" e "Battaglie" nel pannello; compaiono nella ricerca per nome; nel link condivisibile sono `c` e `x` dentro `l=`.
 - Limiti: nomi attuali (non storici), qualità e completezza variabili, alcune città divise in più schede per epoca (Bisanzio / Costantinopoli / Istanbul).
 
+## Transizioni animate dei confini
+`app/js/transizioni.js`, con la libreria polygon-clipping (MIT, da CDN). Vale per CShapes-Europe (1816–1885) e CShapes 2.0 (1886–2019).
+- A ogni cambio di confine, solo nell'area inquadrata: si calcolano le parti passate da uno Stato all'altro,
+  divise in fasce concentriche attorno al centro dello Stato che le acquista; le fasce cambiano colore in circa 1 secondo.
+- È un effetto visivo, non una ricostruzione di come avvenne il passaggio (scritto anche nella guida).
+- Salta l'effetto (cambio istantaneo) se i territori cambiati nella vista sono più di 24, se il calcolo supera 160 ms
+  (80 ms durante l'evoluzione automatica), se i cambiamenti sono troppo ravvicinati o se il sistema chiede animazioni ridotte.
+
 ## Online
 **https://mappatempo.netlify.app/**
 
