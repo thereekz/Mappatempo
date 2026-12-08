@@ -8,6 +8,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
+<script src="js/transizioni.js"></script>
 <style>
   :root {
     --glass: rgba(14, 18, 28, .72); --glass-b: rgba(255,255,255,.09);
@@ -290,7 +292,8 @@
         <p>⏮ ⏭ saltano al cambiamento di confini precedente o successivo <b>nell'area inquadrata</b>.</p></div>
       <div><h3>Vedere un'evoluzione</h3>
         <p>Inquadra un'area (o usa i pulsanti Europa, Italia…), scegli <i>da</i> / <i>a</i> e la durata, poi premi ▶.</p>
-        <p>La vista resta ferma: cambiano solo i confini.</p></div>
+        <p>La vista resta ferma: cambiano solo i confini.</p>
+        <p>In Europa dal 1816 e nel resto del mondo dal 1886, quando un territorio passa a un altro Stato si colora a poco a poco. È solo un effetto visivo: non mostra come avvenne davvero il passaggio.</p></div>
       <div><h3>Capire i dati</h3>
         <p>Clicca su un territorio o su un nome per vedere fonte, date e precisione. Linee continue = confini documentati, puntinate = incerti.</p></div>
       <div><h3>Scorciatoie</h3>
@@ -779,6 +782,7 @@ let visSrc = [], visKey = null;
 function setEra(e, withCe = false) {
   const key = e + (withCe ? '+ce' : '');
   if (key === visKey) return; visKey = key; era = e;
+  if (window.TR) { TR.finish(); TR.lastY = {}; }
   visSrc = withCe ? ['hb', 'ce'] : [e];
   const baseOn = $('lyBase').checked;
   for (const src of Object.keys(LAYERS)) for (const id of LAYERS[src]) map.setLayoutProperty(id, 'visibility', visSrc.includes(src) && baseOn ? 'visible' : 'none');
@@ -797,6 +801,7 @@ function render(y) {
     if (key === lastKey) return; lastKey = key; clearHover();
     const tf = ['all', ['<=', ['get', 's'], y], ['>', ['get', 'e'], y]];
     for (const id of LAYERS[src]) map.setFilter(id, BASE_FILTER[id] ? ['all', BASE_FILTER[id], tf] : tf);
+    if (window.TR) TR.onDate(src, y, tf);   // transizione animata verso il nuovo confine
     map.triggerRepaint();
   };
   if (e === 'hb') {
@@ -1242,6 +1247,7 @@ map.on('load', async () => {
   addSourceLayers('ce', 'Europa 1816–1885: <a href="https://icr.ethz.ch/data/cshapes/">CShapes-Europe</a> (CC BY-NC-SA 4.0)');
   addSourceLayers('cs', 'Confini 1886–2019: <a href="https://icr.ethz.ch/data/cshapes/">CShapes 2.0</a> (CC BY-NC-SA 4.0)');
   addSourceLayers('ne', 'Confini attuali: <a href="https://www.naturalearthdata.com/">Natural Earth</a>');
+  if (window.TR) TR.init();
   addOhm();
   // etichette sempre sopra a tutte le linee
   for (const src of ['hb', 'ce', 'cs', 'ne']) map.moveLayer(src + '-label');
@@ -1308,6 +1314,7 @@ map.on('load', async () => {
     map.getSource('cs').setData(cs); map.getSource('cs-pt').setData(makeLabels(cs));
     map.getSource('ce').setData(ce); map.getSource('ce-pt').setData(makeLabels(ce));
     buildChangeYears(cs, ce);
+    if (window.TR) TR.data = { cs, ce };
     map.getSource('ne').setData(ne); map.getSource('ne-pt').setData(makeLabels(ne));
     buildLocalIndex(cs, ne, ce);
   } catch (err) { $('source').textContent = 'Errore nel caricare i dati locali: ' + err.message; }
