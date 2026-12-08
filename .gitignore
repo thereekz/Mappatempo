@@ -1,0 +1,5 @@
+# dati originali (grandi, si riscaricano dalle fonti)
+raw/
+# impostazioni locali
+.claude/
+sito-netlify/

@@ -65,6 +65,13 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - Limiti: nomi attuali (non storici), qualità e completezza variabili, alcune città divise in più schede per epoca (Bisanzio / Costantinopoli / Istanbul).
 
 ## Online
-https://thereekz.github.io/Mappatempo/ (GitHub Pages, repository `thereekz/Mappatempo`).
-La cartella `raw/` (dati originali, CShapes 2.0 supera i 25 MB) non è pubblicata: si riscarica dalle fonti.
+**https://mappatempo.netlify.app/**
+
+La cartella del progetto (`D:\Mappatempo`) è collegata al repository GitHub `thereekz/Mappatempo`,
+e Netlify ripubblica il sito a ogni aggiornamento del repository. Per aggiornare il sito:
+1. modificare i file nella cartella;
+2. in GitHub Desktop scrivere un breve riassunto e premere **Commit to main**, poi **Push origin**;
+3. dopo circa un minuto il sito è aggiornato.
+
+Non vengono pubblicati (`.gitignore`): `raw/` (dati originali, CShapes 2.0 supera i 25 MB; si riscaricano dalle fonti) e `.claude/`.
 Licenze dei dati: vedi `LICENZE.md`.
