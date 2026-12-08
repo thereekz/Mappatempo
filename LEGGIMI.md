@@ -1,4 +1,4 @@
-# Atlante storico 3D – fase 1
+# Mappatempo – atlante storico 3D
 
 Globo 3D nel browser con i confini politici dal 123000 a.C. a oggi, cursore temporale,
 animazione su un intervallo e popup con la fonte di ogni territorio.
