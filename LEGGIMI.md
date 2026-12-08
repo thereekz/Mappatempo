@@ -64,6 +64,13 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - Livelli "Città" e "Battaglie" nel pannello; compaiono nella ricerca per nome; nel link condivisibile sono `c` e `x` dentro `l=`.
 - Limiti: nomi attuali (non storici), qualità e completezza variabili, alcune città divise in più schede per epoca (Bisanzio / Costantinopoli / Istanbul).
 
+## Esportazione (immagine e video)
+`app/js/esporta.js`, pulsante ⤓ accanto a "Copia link".
+- PNG della vista (risoluzione dello schermo o doppia), con riquadro anno/epoca e riga delle fonti attive (prese dai crediti della mappa) e indirizzo del sito.
+- Video dell'evoluzione impostata (da/a/durata), registrato nel browser con MediaRecorder: MP4 dove supportato (Chrome, Edge recenti), altrimenti WebM; massimo 1920 pixel di larghezza.
+  Mentre registra, il pulsante diventa rosso: cliccandolo si ferma e si salva quanto registrato. La scheda deve restare visibile durante la registrazione.
+- I pannelli dell'interfaccia non compaiono nelle immagini; le fonti sì (obbligatorio per le licenze CC BY-NC-SA e GPL).
+
 ## Transizioni animate dei confini
 `app/js/transizioni.js`, con la libreria polygon-clipping (MIT, da CDN). Vale per CShapes-Europe (1816–1885) e CShapes 2.0 (1886–2019).
 - A ogni cambio di confine, solo nell'area inquadrata: si calcolano le parti passate da uno Stato all'altro,

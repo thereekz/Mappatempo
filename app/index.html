@@ -10,6 +10,7 @@
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
 <script src="js/transizioni.js"></script>
+<script src="js/esporta.js"></script>
 <style>
   :root {
     --glass: rgba(14, 18, 28, .72); --glass-b: rgba(255,255,255,.09);
@@ -74,6 +75,17 @@
     color: var(--muted); cursor: pointer; display: grid; place-items: center; font: 700 13px var(--sans); flex: none; transition: all .15s; padding: 0; }
   .icoBtn:hover { color: var(--acc2); background: rgba(227,183,102,.15); }
   .icoBtn svg { width: 14px; height: 14px; transition: transform .25s; }
+  /* menu Esporta */
+  #expMenu { position: absolute; top: 48px; right: 12px; z-index: 35; display: none; width: 250px; padding: 4px;
+    background: rgba(16,20,30,.97); border: 1px solid var(--glass-b); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  #expMenu.open { display: block; }
+  #expMenu button { display: block; width: 100%; text-align: left; padding: 7px 9px; border: 0; border-radius: 7px; background: none;
+    color: var(--fg); font: 600 12.5px var(--sans); cursor: pointer; }
+  #expMenu button span { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  #expMenu button:hover:not(:disabled), #expMenu button:focus-visible { background: rgba(227,183,102,.16); }
+  #expMenu button:disabled { opacity: .5; cursor: default; }
+  #expBtn.rec { color: #fff; background: #c0392b; border-color: #e74c3c; animation: recPulse 1.2s ease-in-out infinite; }
+  @keyframes recPulse { 50% { box-shadow: 0 0 0 5px rgba(231,76,60,.35); } }
   #topBody { overflow: hidden; transition: max-height .3s ease, opacity .25s; max-height: 600px; }
   #top.collapsed #topBody { max-height: 0; opacity: 0; } #top.collapsed .sub { display: none; }
   #top.collapsed #collTop svg { transform: rotate(180deg); }
@@ -252,8 +264,14 @@
   <div class="hdr">
     <h1>Mappatempo</h1>
     <button class="icoBtn" id="shareBtn" title="Copia il link a questa vista (anno, area, livelli)" aria-label="Copia link"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
+    <button class="icoBtn" id="expBtn" title="Esporta immagine o video" aria-label="Esporta" aria-haspopup="menu" aria-expanded="false" aria-controls="expMenu"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button class="icoBtn" id="helpBtn" title="Guida e scorciatoie (?)" aria-label="Guida">?</button>
     <button class="icoBtn" id="collTop" title="Riduci / espandi il pannello" aria-label="Riduci pannello" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+  <div id="expMenu" role="menu" aria-label="Esporta">
+    <button role="menuitem" id="expPng"><b>Immagine PNG</b><span>la vista attuale, con anno e fonti</span></button>
+    <button role="menuitem" id="expPng2"><b>Immagine PNG grande</b><span>doppia risoluzione, per stampa e proiettore</span></button>
+    <button role="menuitem" id="expVid"><b>Video dell'evoluzione</b><span id="expVidTxt"></span></button>
   </div>
   <div class="sub">Confini politici nel tempo</div>
   <div id="chip"><span class="dot" id="chipDot"></span><span id="source">…</span><span id="spinner"></span></div>
@@ -293,6 +311,7 @@
       <div><h3>Vedere un'evoluzione</h3>
         <p>Inquadra un'area (o usa i pulsanti Europa, Italia…), scegli <i>da</i> / <i>a</i> e la durata, poi premi ▶.</p>
         <p>La vista resta ferma: cambiano solo i confini.</p>
+        <p>Con il pulsante <b>⤓</b> in alto salvi la vista come immagine PNG o registri l'evoluzione come video.</p>
         <p>In Europa dal 1816 e nel resto del mondo dal 1886, quando un territorio passa a un altro Stato si colora a poco a poco. È solo un effetto visivo: non mostra come avvenne davvero il passaggio.</p></div>
       <div><h3>Capire i dati</h3>
         <p>Clicca su un territorio o su un nome per vedere fonte, date e precisione. Linee continue = confini documentati, puntinate = incerti.</p></div>
@@ -1238,6 +1257,7 @@ function popupHtml(f) {
 // ---------- Avvio ----------
 readState(); showRange(); updateRate();
 $('shareBtn').onclick = copyLink;
+if (window.EXP) EXP.init();
 for (const id of ['lyBase', 'lyOhm2', 'lyOhm4', 'lyOhm6', 'lyCity', 'lyBattle', 'fromInput', 'toInput']) $(id).addEventListener(id.startsWith('ly') ? 'change' : 'input', writeState);
 const syncSeg = () => $('dur').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('on'))));
 $('dur').addEventListener('click', syncSeg); syncSeg();
