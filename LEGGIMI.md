@@ -68,6 +68,14 @@ originale, che resta in `app/data/*.json` come riferimento leggibile. Dopo aver 
 Versioni fisse: MapLibre 5.24.1; historical-basemaps al commit `2bc211ee968eef5706857a171e68c199ae47c80f` (1 dic 2026).
 All'avvio si caricano prima i confini 1816–2019 (e quelli attuali se l'anno è dal 2020), poi confini attuali, città e battaglie.
 
+## Indice dei nomi delle istantanee antiche (`hb_names.json`)
+Per trovare con la ricerca gli Stati di historical-basemaps senza scaricare tutte le istantanee, `tools/build.html?step=hbnames`
+crea `app/data/hb_names.json` (circa 50 KB compresso): per ogni nome, i periodi in cui compare e il riquadro dell'area
+(arrotondato a 0,1°). I periodi seguono ciò che la mappa mostra: dal 1816 le istantanee 1815 e 1871–1880 sono usate con
+l'Europa ritagliata (`hb_eu_*`), quindi gli Stati solo europei finiscono nel 1816. Il sito lo scarica al primo uso della ricerca.
+Va rigenerato se cambiano `HB_YEARS`, il commit di historical-basemaps o i file `hb_eu_*`; se le istantanee non
+coincidono con `HB_YEARS` l'app lo ignora e cerca solo nelle istantanee già caricate.
+
 ## Fase 3 – Città e battaglie da Wikidata
 File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati con `tools/build.html?step=wikidata`
 (interroga query.wikidata.org: rilanciarlo per aggiornare i dati).

@@ -330,7 +330,78 @@ async function buildCompact() {
   log('FATTO (formato compatto)');
 }
 
-const STEPS = { europe: buildEurope, wikidata: buildWikidata, cities: buildCities, compact: buildCompact };
+// --- Indice dei nomi di historical-basemaps (ricerca degli Stati prima del 1816 senza scaricare tutte le istantanee) ---
+// per ogni nome: periodi di istantanee consecutive in cui compare, con il riquadro (bbox) dell'unione, arrotondato a 0,1°.
+// Stesse regole dell'app: si tengono solo elementi con NAME e geometria; i nomi con caratteri fuori dal piano base
+// vengono sistemati come fa astralFix() in app/index.html.
+const HB_YEARS_ALL = [-123000,-10000,-8000,-5000,-4000,-3000,-2000,-1500,-1000,-700,-500,-400,-323,-300,-200,-100,-1,
+  100,200,300,400,500,600,700,800,900,1000,1100,1200,1279,1300,1400,1492,1500,1530,1600,1650,1700,1715,1783,1800,1815,
+  1871,1872,1873,1878,1879,1880];   // deve coincidere con HB_YEARS in app/index.html
+function astralFixB(n) {
+  if (!/[\u{10000}-\u{10FFFF}]/u.test(n)) return n;
+  const m = n.match(/\(([^()]+)\)\s*$/);
+  return m ? m[1] : n.replace(/[\u{10000}-\u{10FFFF}]/gu, '').replace(/\s+/g, ' ').trim() || n;
+}
+function dropSliversB(g) {   // come dropSlivers() in app/index.html
+  const ringKm2 = r => { let s = 0; for (let i = 0; i < r.length - 1; i++) { const [x1, y1] = r[i], [x2, y2] = r[i + 1];
+    s += (x2 - x1) * (y1 + y2) / 2 * Math.cos((y1 + y2) / 2 * Math.PI / 180); } return Math.abs(s) * 12364; };
+  const inEu = ([x, y]) => x > -32 && x < 60 && y > 34 && y < 72;
+  const polys = (g.type === 'Polygon' ? [g.coordinates] : g.coordinates).filter(p => !(inEu(p[0][0]) && ringKm2(p[0]) < 3000));
+  return polys.length ? { type: 'MultiPolygon', coordinates: polys } : null;
+}
+function bboxB(g) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  const walk = c => { if (typeof c[0] === 'number') { b[0] = Math.min(b[0], c[0]); b[1] = Math.min(b[1], c[1]); b[2] = Math.max(b[2], c[0]); b[3] = Math.max(b[3], c[1]); } else c.forEach(walk); };
+  walk(g.coordinates); return b;
+}
+async function buildHbNames() {
+  const base = 'https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@2bc211ee968eef5706857a171e68c199ae47c80f/geojson/';
+  // Periodi come li mostra l'app: dal 1816 le istantanee 1815 e 1871-1880 sono usate con l'Europa ritagliata
+  // (app/data/hb_eu_*.json, con i frammenti costieri tolti come in dropSlivers()): l'istantanea 1815 diventa
+  // due periodi, 1815 (intera) e 1816 (ritagliata).
+  const EU = new Set(HB_WIN.map(([s]) => s)), periods = [];
+  for (const y of HB_YEARS_ALL) {
+    if (!EU.has(y)) periods.push({ y, url: base + (y < 0 ? `world_bc${-y}.geojson` : `world_${y}.geojson`) });
+    else {
+      if (y < 1816) periods.push({ y, url: base + `world_${y}.geojson` });
+      periods.push({ y: Math.max(y, 1816), url: '/app/data/hb_eu_' + y + '.json', eu: true });
+    }
+  }
+  const per = new Map();   // nome -> Map(indice periodo -> {sub, bb})
+  for (let i = 0; i < periods.length; i++) {
+    const { y, url, eu } = periods[i];
+    const fc = await (await fetch(url, { cache: 'no-store' })).json();
+    let k = 0;
+    for (const f of fc.features) {
+      const p = f.properties; if (!p || !p.NAME || !f.geometry) continue;
+      const g = eu ? dropSliversB(f.geometry) : f.geometry; if (!g) continue;
+      const n = astralFixB(p.NAME), bb = bboxB(g);
+      if (!per.has(n)) per.set(n, new Map());
+      const m = per.get(n), old = m.get(i);
+      m.set(i, old ? { sub: old.sub || p.SUBJECTO || '', bb: [Math.min(old.bb[0], bb[0]), Math.min(old.bb[1], bb[1]), Math.max(old.bb[2], bb[2]), Math.max(old.bb[3], bb[3])] }
+                   : { sub: p.SUBJECTO || '', bb }); k++;
+    }
+    log(`periodo ${y}${eu ? ' (Europa ritagliata)' : ''}: ${k} elementi`);
+  }
+  const r1 = v => Math.round(v * 10) / 10;
+  const out = [];
+  for (const [n, m] of per) {
+    const idx = [...m.keys()].sort((a, b) => a - b), runs = [];
+    for (const i of idx) {
+      const v = m.get(i), last = runs[runs.length - 1];
+      if (last && last.j === i - 1) { last.j = i; last.bb = [Math.min(last.bb[0], v.bb[0]), Math.min(last.bb[1], v.bb[1]), Math.max(last.bb[2], v.bb[2]), Math.max(last.bb[3], v.bb[3])]; }
+      else runs.push({ i, j: i, bb: v.bb.slice() });
+    }
+    const sub = [...m.values()].map(v => v.sub).find(s => s && s !== n) || '';
+    // [nome, soggetto a, [[primo periodo, ultimo periodo, x0, y0, x1, y1], ...]] (indici in "y")
+    out.push([n, sub, runs.map(r => [r.i, r.j, ...r.bb.map(r1)])]);
+  }
+  out.sort((a, b) => a[0].localeCompare(b[0]));
+  log(`${out.length} nomi`);
+  // y = inizio di ogni periodo; la fine è l'inizio del successivo (l'ultimo finisce nel 1886, inizio di CShapes 2.0)
+  await save('hb_names.json', JSON.stringify({ y: periods.map(p => p.y), n: out }));
+}
+const STEPS = { europe: buildEurope, wikidata: buildWikidata, cities: buildCities, compact: buildCompact, hbnames: buildHbNames };
 const run = STEPS[new URLSearchParams(location.search).get('step')] || buildAll;
 run().catch(e => log('ERRORE', e && e.stack || e));
 </script></body></html>

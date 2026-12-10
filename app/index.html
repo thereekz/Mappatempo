@@ -1280,7 +1280,27 @@ function buildLocalIndex(cs, ne, ce) {
   localIndex = [...byName.values()].map(r => ({ ...r, k: norm(r.n + ' ' + (r.alt || '')),
     s: Math.min(...r.versions.map(v => v.s)), e: Math.max(...r.versions.map(v => v.e)) }));
 }
+// indice dei nomi di tutte le istantanee di historical-basemaps (tools/build.html?step=hbnames), scaricato al primo uso
+// della ricerca; finché non c'è si usano solo le istantanee già caricate
+let hbNames = null, hbNamesReq = null;
+function loadHbNames() {
+  if (!hbNamesReq) hbNamesReq = fetch('data/hb_names.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(j => {
+    // periodi = istantanee + 1816 (dal 1816 l'istantanea 1815 è usata con l'Europa ritagliata); ognuno finisce dove inizia il successivo
+    if (String(j.y) !== String([...HB_YEARS, CE_START].sort((a, b) => a - b))) throw new Error('istantanee diverse da HB_YEARS');
+    const end = k => k + 1 < j.y.length ? j.y[k + 1] : CS_START;
+    hbNames = j.n.map(([n, sub, runs]) => {
+      const versions = runs.map(([i, k, x0, y0, x1, y1]) => ({ s: j.y[i], e: end(k), bb: [x0, y0, x1, y1] }));
+      return { n, alt: sub, src: 'hb', versions, k: norm(n), s: versions[0].s, e: versions[versions.length - 1].e,
+        span: versions.length > 1 ? versions.map(v => `${fmtYear(v.s)} – ${fmtYear(v.e)}`).join(', ') : null };
+    });
+    // risultati già aperti (scritti prima dell'arrivo dell'indice): li aggiorno, salvo quelli di OpenHistoricalMap
+    if (lastQuery && $('results').classList.contains('open') && !resultsRemote) renderResults(localSearch(lastQuery), lastQuery);
+  }).catch(e => { console.warn('Indice dei nomi non disponibile:', e.message); hbNamesReq = null; });
+  return hbNamesReq;
+}
+$('search').addEventListener('focus', loadHbNames);
 function hbIndex() {
+  if (hbNames) return hbNames;
   const out = new Map();
   for (const [snap, fc] of hbLoaded) for (const f of fc.features) {
     const p = f.properties, k = p.n;
@@ -1293,9 +1313,9 @@ function hbIndex() {
 // CShapes finisce a fine 2019: chi arriva fin lì esiste ancora (prosegue in Natural Earth)
 const spanTxt = (s, e) => `${fmtYear(s)} – ${e >= NE_START ? 'oggi' : fmtYear(e)}`;
 const SRC_NAME = { hb: 'historical-basemaps', ce: 'CShapes-Europe', cs: 'CShapes', wdc: 'città · Wikidata', wdb: 'battaglia · Wikidata', ne: 'Natural Earth', ohm: 'OpenHistoricalMap' };
-let results = [], selIdx = 0, lastQuery = '';
+let results = [], selIdx = 0, lastQuery = '', resultsRemote = false;
 function renderResults(list, q, opts = {}) {
-  results = list; selIdx = 0;
+  results = list; selIdx = 0; resultsRemote = !!opts.remote;
   const box = $('results');
   let html = list.map((r, i) => `<div class="res${i === 0 ? ' sel' : ''}" role="option" data-i="${i}">
       <span class="d" style="background:${SRC_COLOR[r.src] || '#7fe0ff'}"></span><span class="n">${escH(r.n)}</span>
@@ -1349,7 +1369,8 @@ function chooseResult(r) {
   closeResults(); $('search').value = r.n; $('search').blur(); stopAnim();
   // se l'anno attuale è nel periodo di esistenza lo teniamo, altrimenti andiamo all'inizio
   let y = year;
-  if (r.s !== null && r.s !== undefined && !(year >= r.s && year < r.e)) y = r.s + (r.s >= CS_START && r.s < NE_START ? 0.0001 : 0);
+  // (con periodi interrotti conta la presenza in uno dei periodi, non solo tra il primo e l'ultimo)
+  if (r.s !== null && r.s !== undefined && !r.versions.some(v => year >= v.s && year < v.e)) y = r.s + (r.s >= CS_START && r.s < NE_START ? 0.0001 : 0);
   const v = r.versions.find(v => y >= v.s && y < v.e) || r.versions[0];
   setYear(y);
   if (r.src === 'ohm') for (const id of ['lyOhm2', 'lyOhm4']) if (!$(id).checked) { $(id).checked = true; applyLayerToggles(); }
@@ -1360,6 +1381,7 @@ function chooseResult(r) {
 }
 $('search').addEventListener('input', e => {
   const q = e.target.value.trim(); lastQuery = q;
+  if (!hbNames) loadHbNames();   // di solito è già partito quando il campo riceve il focus
   if (!q) return closeResults();
   renderResults(localSearch(q), q);
 });
