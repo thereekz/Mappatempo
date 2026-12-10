@@ -71,6 +71,18 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
   Mentre registra, il pulsante diventa rosso: cliccandolo si ferma e si salva quanto registrato. La scheda deve restare visibile durante la registrazione.
 - I pannelli dell'interfaccia non compaiono nelle immagini; le fonti sì (obbligatorio per le licenze CC BY-NC-SA e GPL).
 
+## Percorsi guidati e mappa incorporata
+`app/js/percorsi.js`, pulsante a bandierina nel pannello in alto.
+- Un percorso = titolo + tappe; ogni tappa salva anno, vista (centro, zoom, rotazione, inclinazione), livelli accesi,
+  eventuale anno del confronto, titolo e testo. La bozza resta nel browser (localStorage `atlante.percorsoBozza`).
+- Il link contiene tutto il percorso, compresso (deflate) e codificato in base64: `#percorso=…` (più `&tappa=n`).
+  Nessun server: chi apre il link vede il percorso senza registrarsi. Oltre 8000 caratteri compare un avviso.
+- Tra due tappe vicine nel tempo (dal 1816, massimo 150 anni) gli anni scorrono, così si vedono le transizioni dei confini.
+- Presentazione: scheda in alto a destra, pulsanti Indietro/Avanti, tasti Pagina giù / Pagina su (anche i telecomandi per presentazioni).
+- `&embed=1` nel link: modalità da incorporare (iframe) in blog, Moodle, Google Sites: niente pannelli laterali,
+  restano anno, barra del tempo, scheda del percorso e il link "apri a schermo intero". Il codice iframe si copia dall'editor
+  (sia per il percorso sia per la sola vista attuale).
+
 ## Confronto tra due date
 `app/js/confronta.js`, pulsante "⇆ Confronta" nella barra dell'evoluzione.
 - Una seconda mappa (solo sfondo e confini principali dell'altra data) sta sopra la principale, ritagliata a destra della linea; segue sempre la vista della principale.

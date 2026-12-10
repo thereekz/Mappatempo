@@ -12,6 +12,7 @@
 <script src="js/transizioni.js"></script>
 <script src="js/esporta.js"></script>
 <script src="js/confronta.js"></script>
+<script src="js/percorsi.js"></script>
 <style>
   :root {
     --glass: rgba(14, 18, 28, .72); --glass-b: rgba(255,255,255,.09);
@@ -109,6 +110,57 @@
   .cmpRow em { font-style: normal; color: var(--muted); font-size: 11px; }
   .cmpNote { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
   @media (max-width: 860px) { body.comparing #cmpPanel { left: 10px; right: 10px; width: auto; top: 74px; max-height: 30vh; } }
+  /* percorsi guidati: editor */
+  #tourPanel { top: 16px; left: 332px; width: 330px; padding: 12px 14px; max-height: calc(100vh - 230px); overflow: auto; z-index: 7; }
+  #tourPanel[hidden], #tourCard[hidden] { display: none; }
+  #tourBtn[aria-pressed="true"] { color: #1b1408; background: var(--acc); border-color: var(--acc); }
+  .tpTop { display: flex; align-items: center; justify-content: space-between; }
+  .tpTop b { font: 700 18px var(--serif); color: var(--acc2); }
+  .tpLbl { display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  #tourPanel input[type=text], #tourPanel textarea { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border-radius: 7px;
+    border: 1px solid var(--glass-b); background: rgba(255,255,255,.06); color: var(--fg); font: 500 12.5px var(--sans); resize: vertical; }
+  #tourPanel textarea { font-weight: 400; line-height: 1.4; }
+  .tpList { list-style: none; margin: 10px 0 0; padding: 0; }
+  .tpList li { display: flex; align-items: center; gap: 4px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .tpList li.sel { background: rgba(227,183,102,.12); border-radius: 6px; }
+  .tpN { width: 18px; text-align: center; font: 700 12px var(--sans); color: var(--acc); flex: none; }
+  .tpGo { flex: 1; min-width: 0; text-align: left; background: none; border: 0; color: var(--fg); cursor: pointer; padding: 2px; font: 600 12px var(--sans); }
+  .tpGo b, .tpGo span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tpGo span { font-weight: 400; font-size: 11px; color: var(--muted); }
+  .tpList .icoBtn { width: 22px; height: 22px; font-size: 11px; }
+  .tpList .icoBtn:disabled { opacity: .3; cursor: default; }
+  .tpForm { margin-top: 10px; padding-top: 6px; }
+  .tpForm input, .tpForm textarea { margin-top: 6px !important; }
+  .tpSec { margin: 12px 0 2px; font: 600 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--acc); }
+  .tpSec span { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--muted); }
+  .tpWrap { flex-wrap: wrap; }
+  /* percorsi guidati: scheda della tappa */
+  #tourCard { top: 16px; right: 64px; width: 360px; padding: 14px 16px 12px; z-index: 7; max-height: calc(100vh - 230px); overflow: auto; }
+  .tcTop { display: flex; align-items: center; gap: 6px; }
+  .tcTour { flex: 1; font: 600 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--acc); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tcNum { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tcTitle { font: 700 24px/1.15 var(--serif); color: var(--acc2); margin: 8px 0 2px; }
+  .tcYear { font-size: 12px; color: var(--muted); } .tcCmp { color: var(--acc); }
+  .tcText { margin-top: 10px; white-space: pre-wrap; color: #ddd6c6; line-height: 1.5; }
+  .tcNav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; }
+  .tcNav button { background: rgba(255,255,255,.06); border: 1px solid var(--glass-b); color: var(--fg); border-radius: 14px; padding: 5px 12px; font: 600 12px var(--sans); cursor: pointer; }
+  .tcNav button:hover:not(:disabled) { background: var(--acc); color: #1b1408; border-color: var(--acc); }
+  .tcNav button:disabled { opacity: .35; cursor: default; }
+  .tcDots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
+  .tcDots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.25); } .tcDots i.on { background: var(--acc); }
+  body.touring #cmpPanel { display: none !important; }
+  /* modalità incorporata in un altro sito */
+  #openFull { display: none; }
+  body.embed #top, body.embed #row2, body.embed #collBottom, body.embed #tourBtn, body.embed #cmpPanel { display: none !important; }
+  body.embed #openFull { display: block; top: 10px; left: 10px; padding: 6px 12px; border-radius: 10px; z-index: 8; text-decoration: none;
+    font: 700 16px var(--serif); color: var(--acc2); }
+  body.embed #openFull span { font: 500 11px var(--sans); color: var(--muted); margin-left: 6px; }
+  body.embed #bottom { bottom: 10px; }
+  @media (max-width: 860px) {
+    #tourPanel { left: 10px; right: 10px; width: auto; top: 74px; max-height: 45vh; }
+    #tourCard { left: 10px; right: 10px; width: auto; top: 74px; max-height: 40vh; }
+    body.embed #tourCard { top: 52px; }
+  }
   /* menu Esporta */
   #expMenu { position: absolute; top: 48px; right: 12px; z-index: 35; display: none; width: 250px; padding: 4px;
     background: rgba(16,20,30,.97); border: 1px solid var(--glass-b); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
@@ -299,6 +351,7 @@
     <h1>Mappatempo</h1>
     <button class="icoBtn" id="shareBtn" title="Copia il link a questa vista (anno, area, livelli)" aria-label="Copia link"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     <button class="icoBtn" id="expBtn" title="Esporta immagine o video" aria-label="Esporta" aria-haspopup="menu" aria-expanded="false" aria-controls="expMenu"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="icoBtn" id="tourBtn" title="Percorsi guidati: crea una lezione a tappe e condividila" aria-label="Percorsi guidati" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button class="icoBtn" id="helpBtn" title="Guida e scorciatoie (?)" aria-label="Guida">?</button>
     <button class="icoBtn" id="collTop" title="Riduci / espandi il pannello" aria-label="Riduci pannello" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
@@ -346,6 +399,7 @@
         <p>Inquadra un'area (o usa i pulsanti Europa, Italia…), scegli <i>da</i> / <i>a</i> e la durata, poi premi ▶.</p>
         <p>La vista resta ferma: cambiano solo i confini.</p>
         <p>Con <b>⇆ Confronta</b> la mappa si divide: a sinistra l'anno mostrato, a destra un secondo anno. Trascina la linea per confrontarli. Tra il 1816 e il 2019 puoi vedere l'elenco dei territori passati di mano nell'area inquadrata e scaricarlo in CSV.</p>
+        <p>Con il pulsante a bandierina in alto crei un <b>percorso guidato</b>: una lezione a tappe (anno, area, testo) da condividere con un link o da inserire in un sito. Durante la presentazione, Pagina giù / Pagina su passano alla tappa successiva / precedente.</p>
         <p>Con il pulsante <b>⤓</b> in alto salvi la vista come immagine PNG o registri l'evoluzione come video.</p>
         <p>In Europa dal 1816 e nel resto del mondo dal 1886, quando un territorio passa a un altro Stato si colora a poco a poco. È solo un effetto visivo: non mostra come avvenne davvero il passaggio.</p></div>
       <div><h3>Capire i dati</h3>
@@ -396,6 +450,11 @@
   <h3>Scorciatoie</h3>
   <p>← → un anno · Maiusc + ← → dieci anni · [ ] cambiamento di confini precedente/successivo nell'area inquadrata · Spazio avvia/ferma l'animazione · clic sull'anno per scriverlo</p>
 </div>
+
+<!-- percorsi guidati -->
+<div id="tourPanel" class="glass" role="region" aria-label="Percorso guidato" hidden></div>
+<div id="tourCard" class="glass" role="region" aria-label="Tappa del percorso" aria-live="polite" hidden></div>
+<a id="openFull" class="glass" target="_blank" rel="noopener" href="./">Mappatempo <span>apri a schermo intero ↗</span></a>
 
 <!-- confronto tra due date -->
 <div id="cmpDiv" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Linea del confronto: trascina o usa le frecce">
@@ -1128,7 +1187,8 @@ $('helpBtn').onclick = () => toggleHelp(true);
 $('helpClose').onclick = () => toggleHelp(false);
 $('help').addEventListener('click', e => { if (e.target.id === 'help') toggleHelp(false); });
 // alla prima visita mostriamo la guida una volta
-try { if (!localStorage.getItem('atlante.helpSeen')) { localStorage.setItem('atlante.helpSeen', '1'); setTimeout(() => toggleHelp(true), 1600); } } catch (_) {}
+// (non dentro un percorso guidato o una mappa incorporata in un altro sito)
+try { if (!/(^|[#&])(embed|percorso)=/.test(location.hash) && !localStorage.getItem('atlante.helpSeen')) { localStorage.setItem('atlante.helpSeen', '1'); setTimeout(() => toggleHelp(true), 1600); } } catch (_) {}
 
 // anno modificabile: clic sull'anno grande, si scrive, Invio
 function startEdit() {
@@ -1199,7 +1259,7 @@ let durSec = 20;
 $('dur').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
   $('dur').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); durSec = +b.dataset.v; });
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT' && e.target.type === 'text') return;
+  if (e.target.closest && e.target.closest('input[type=text], textarea, [contenteditable]')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stopAnim();
     setYear(Math.floor(year) + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1)); }
   if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
@@ -1313,6 +1373,7 @@ readState(); showRange(); updateRate();
 $('shareBtn').onclick = copyLink;
 if (window.EXP) EXP.init();
 if (window.CMP) CMP.init();
+if (window.TOUR) TOUR.init();
 for (const id of ['lyBase', 'lyOhm2', 'lyOhm4', 'lyOhm6', 'lyCity', 'lyBattle', 'fromInput', 'toInput']) $(id).addEventListener(id.startsWith('ly') ? 'change' : 'input', writeState);
 const syncSeg = () => $('dur').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('on'))));
 $('dur').addEventListener('click', syncSeg); syncSeg();
@@ -1398,6 +1459,7 @@ map.on('load', async () => {
   setLoading(-1);
   lastKey = null; render(year); renderOhm(year, true);
   $('loader').classList.add('gone');
+  if (window.TOUR) TOUR.boot();   // un percorso guidato nel link parte da solo
   // a volte il globo non si ridisegna da solo quando i dati arrivano dal worker: lo forziamo
   map.on('sourcedata', e => { if (e.isSourceLoaded && ['hb', 'ce', 'cs', 'ne', 'hb-pt', 'ce-pt', 'cs-pt', 'ne-pt'].includes(e.sourceId)) map.triggerRepaint(); });
   setTimeout(() => map.triggerRepaint(), 300);
