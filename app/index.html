@@ -6,8 +6,8 @@
 <title>Mappatempo · atlante storico 3D</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css">
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
 <script src="js/transizioni.js"></script>
 <script src="js/esporta.js"></script>
@@ -556,8 +556,8 @@
 const CS_START = 1886, NE_START = 2020, MAX_YEAR = 2026;
 // 1816–1885: in Europa CShapes-Europe, nel resto del mondo historical-basemaps con l'Europa ritagliata (file locali)
 const CE_START = 1816, HB_EU = new Set([1815, 1871, 1872, 1873, 1878, 1879, 1880]);
-const HB_BASE = 'https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@master/geojson/';
-const HB_FALLBACK = 'https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/';
+const HB_BASE = 'https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@2bc211ee968eef5706857a171e68c199ae47c80f/geojson/';
+const HB_FALLBACK = 'https://raw.githubusercontent.com/aourednik/historical-basemaps/2bc211ee968eef5706857a171e68c199ae47c80f/geojson/';
 const HB_YEARS = [-123000,-10000,-8000,-5000,-4000,-3000,-2000,-1500,-1000,-700,-500,-400,-323,-300,-200,-100,-1,
   100,200,300,400,500,600,700,800,900,1000,1100,1200,1279,1300,1400,1492,1500,1530,1600,1650,1700,1715,1783,1800,1815,
   1871,1872,1873,1878,1879,1880];
@@ -1006,7 +1006,7 @@ function loadHb(snap, eu = false) {
   const key = eu ? snap + 'eu' : snap;
   if (!hbCache.has(key)) {
     const get = base => fetch(base + hbFile(snap)).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
-    const src = eu ? fetch(`data/hb_eu_${snap}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    const src = eu ? fetchMtc(`data/hb_eu_${snap}.json`)
                    : get(HB_BASE).catch(() => get(HB_FALLBACK));
     hbCache.set(key, src.then(fc => {
       fc.features = fc.features.filter(f => f.properties && f.properties.NAME && f.geometry)
@@ -1071,8 +1071,16 @@ function markDep(cs, gw) {
     if (nx) p.indip = nx[0];
   }
 }
+// file dei confini in formato compatto senza perdita (.mtc.json, generati da tools/build.html?step=compact):
+// anelli ripetuti salvati una volta, coordinate intere (× q) come differenze. Restituisce lo stesso GeoJSON del file originale.
+function mtcDecode(o) {
+  const rings = o.r.map(d => { const c = []; let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; c.push([x / o.q, y / o.q]); } return c; });
+  return { type: 'FeatureCollection', features: o.f.map(([p, t, g]) => ({ type: 'Feature', properties: p,
+    geometry: t === 'N' ? null : t === 'P' ? { type: 'Polygon', coordinates: g[0].map(i => rings[i]) } : { type: 'MultiPolygon', coordinates: g.map(pl => pl.map(i => rings[i])) } })) };
+}
+const fetchMtc = url => fetch(url.replace(/\.json$/, '.mtc.json')).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(mtcDecode);
 async function loadLocal(url, src) {
-  const fc = await (await fetch(url)).json();
+  const fc = await fetchMtc(url);
   const fix = { ce: ceName, cs: csName }[src];
   if (fix) for (const f of fc.features) { const n = fix(f.properties); if (n !== f.properties.n) { f.properties.n0 = f.properties.n; f.properties.n = n; } }
   // alcuni nomi sono troncati nei dati originali, es. «Hesse-Darmstadt (Ducal»: chiudo la parentesi
@@ -1629,7 +1637,7 @@ map.on('load', async () => {
   for (const id of ['lyBase', 'lyOhm2', 'lyOhm4', 'lyOhm6']) $(id).addEventListener('change', applyLayerToggles);
   applyLayerToggles();
   for (const id of ['lyCity', 'lyBattle']) $(id).addEventListener('change', applyWdToggles);
-  applyWdToggles();
+  // (città e battaglie si caricano dopo i confini: vedi sotto)
 
   // scorciatoie per inquadrare un'area
   const PRESETS = [['Mondo', [15, 25], 1.3], ['Europa', [15, 50], 3.2], ['Italia', [12.5, 42], 5], ['Mediterraneo', [18, 37], 3.7],
@@ -1640,23 +1648,34 @@ map.on('load', async () => {
 
   buildTimeline(); showRange();
   setYear(year);
+  // Ordine di caricamento: prima i confini 1816–2019 (e quelli attuali solo se l'anno mostrato è dal 2020),
+  // poi, a mappa visibile, confini attuali, città e battaglie
   setLoading(+1);
+  const setNe = ne => { map.getSource('ne').setData(ne); map.getSource('ne-pt').setData(makeLabels(ne)); };
+  let neLater = false;
   try {
-    const [cs, ne, ce, gw] = await Promise.all([loadLocal('data/cshapes.json', 'cs'), loadLocal('data/naturalearth.json', 'ne'),
-      loadLocal('data/cshapes_europe.json', 'ce'), fetch('data/gw_indipendenza.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
+    const neFirst = year >= NE_START;
+    const [cs, ce, gw, ne0] = await Promise.all([loadLocal('data/cshapes.json', 'cs'), loadLocal('data/cshapes_europe.json', 'ce'),
+      fetch('data/gw_indipendenza.json').then(r => r.ok ? r.json() : null).catch(() => null), neFirst ? loadLocal('data/naturalearth.json', 'ne') : null]);
     if (gw) markDep(cs, gw);
     map.getSource('cs').setData(cs); map.getSource('cs-pt').setData(makeLabels(cs));
     map.getSource('ce').setData(ce); map.getSource('ce-pt').setData(makeLabels(ce));
     buildChangeYears(cs, ce);
     if (window.TR) TR.data = { cs, ce };
+    const ne = ne0 || { type: 'FeatureCollection', features: [] };   // finché non arrivano: nessuno Stato attuale
     window.DATA = { cs, ne, ce };
     Object.assign(FC, { cs, ne, ce });
-    map.getSource('ne').setData(ne); map.getSource('ne-pt').setData(makeLabels(ne));
+    if (ne0) setNe(ne0); else neLater = true;
     buildLocalIndex(cs, ne, ce);
   } catch (err) { $('source').textContent = 'Errore nel caricare i dati locali: ' + err.message; }
   setLoading(-1);
   lastKey = null; render(year); renderOhm(year, true);
   $('loader').classList.add('gone');
+  if (neLater) loadLocal('data/naturalearth.json', 'ne').then(ne => {
+    DATA.ne = FC.ne = ne; setNe(ne); buildLocalIndex(DATA.cs, ne, DATA.ce);
+    lastKey = null; render(year);
+  }).catch(err => toast('Confini attuali non disponibili: ' + err.message));
+  applyWdToggles();
   if (window.TOUR) TOUR.boot();   // un percorso guidato nel link parte da solo
   if (window.QUIZ) QUIZ.boot();   // #quiz=giorno apre la sfida del giorno
   // a volte il globo non si ridisegna da solo quando i dati arrivano dal worker: lo forziamo

@@ -60,6 +60,14 @@ Sovrapposizione dai tile vettoriali di OpenHistoricalMap (CC0), filtrati per dat
 - Link condivisibile: l'indirizzo contiene vista, anno, intervallo e livelli (`#vista=…&anno=…&da=…&a=…&l=b46`)
 - Pannelli richiudibili, guida (`?`), scorciatoie da tastiera, rispetto di "riduci animazioni" del sistema
 
+## Formato compatto dei confini (`*.mtc.json`)
+Il sito carica `cshapes`, `cshapes_europe`, `naturalearth` e `hb_eu_*` in formato compatto senza perdita
+(anelli ripetuti salvati una volta, coordinate intere come differenze), generato da `tools/build.html?step=compact`
+(e automaticamente dagli altri passi di build). Il build verifica che la decodifica riproduca esattamente il GeoJSON
+originale, che resta in `app/data/*.json` come riferimento leggibile. Dopo aver rigenerato un GeoJSON, rilanciare `step=compact`.
+Versioni fisse: MapLibre 5.24.1; historical-basemaps al commit `2bc211ee968eef5706857a171e68c199ae47c80f` (1 dic 2026).
+All'avvio si caricano prima i confini 1816–2019 (e quelli attuali se l'anno è dal 2020), poi confini attuali, città e battaglie.
+
 ## Fase 3 – Città e battaglie da Wikidata
 File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati con `tools/build.html?step=wikidata`
 (interroga query.wikidata.org: rilanciarlo per aggiornare i dati).

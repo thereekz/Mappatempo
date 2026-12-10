@@ -46,7 +46,7 @@ async function buildAll() {
   });
   // 24% dei vertici (fase 1: 6%): dettaglio x4
   const csOut = await simplify(cs, 'cs.json', '-simplify 24% weighted keep-shapes');
-  await save('cshapes.json', csOut);
+  await save('cshapes.json', csOut); await saveCompact('cshapes.json', csOut);
 
   // --- Natural Earth 50m (oggi) ---
   log('carico Natural Earth...');
@@ -57,7 +57,7 @@ async function buildAll() {
       n: p.NAME_IT || p.NAME, sov: p.SOVEREIGNT, s: 2020, e: 9999, p: 3, src: 'ne' } };
   });
   const neOut = await simplify(ne, 'ne.json', '-simplify 100%');   // nessuna semplificazione
-  await save('naturalearth.json', neOut);
+  await save('naturalearth.json', neOut); await saveCompact('naturalearth.json', neOut);
   log('FATTO');
 }
 // --- CShapes-Europe (1816-1885) + istantanee historical-basemaps con l'Europa ritagliata ---
@@ -77,11 +77,11 @@ async function buildEurope() {
   });
   log('versioni 1816-1885:', ce.features.length);
   const ceOut = await simplify(ce, 'ce.json', '-simplify 60% weighted keep-shapes');
-  await save('cshapes_europe.json', ceOut);
+  await save('cshapes_europe.json', ceOut); await saveCompact('cshapes_europe.json', ceOut);
   const ceS = JSON.parse(ceOut);
 
   for (const [snap, w0, w1] of HB_WIN) {
-    const hb = await (await fetch(`https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/world_${snap}.geojson`)).json();
+    const hb = await (await fetch(`https://raw.githubusercontent.com/aourednik/historical-basemaps/2bc211ee968eef5706857a171e68c199ae47c80f/geojson/world_${snap}.geojson`)).json();
     // maschera = territori CShapes-Europe validi in almeno un anno della finestra, fusi in un'unica area
     const mask = { type: 'FeatureCollection', features: ceS.features.filter(f => f.properties.s < w1 && f.properties.e > w0)
       .map(f => ({ type: 'Feature', properties: {}, geometry: f.geometry })) };
@@ -89,7 +89,7 @@ async function buildEurope() {
       '-i hb.json mask.json combine-files -dissolve target=mask -erase mask target=hb -filter-slivers min-area=50km2 target=hb -o target=hb out.json format=geojson precision=0.0001',
       { 'hb.json': JSON.stringify(hb), 'mask.json': JSON.stringify(mask) });
     const v = out['out.json']; const txt = typeof v === 'string' ? v : new TextDecoder().decode(v);
-    await save(`hb_eu_${snap}.json`, txt);
+    await save(`hb_eu_${snap}.json`, txt); await saveCompact(`hb_eu_${snap}.json`, txt);
   }
   log('FATTO (Europa)');
 }
@@ -293,7 +293,44 @@ async function buildCities() {
   log(`FATTO (Wikidata): ${cf.length} città (${cf.filter(f => f.properties.s !== undefined).length} datate)`);
 }
 
-const STEPS = { europe: buildEurope, wikidata: buildWikidata, cities: buildCities };
+// --- Formato compatto dei confini (.mtc.json), senza perdita ---
+// Gli anelli identici (ripetuti tra versioni dello stesso Stato) sono salvati una volta sola; le coordinate diventano
+// interi (× q) scritti come differenza dal punto precedente. Si sceglie il q più piccolo che riproduce ogni coordinata
+// esattamente; la decodifica (app/index.html, mtcDecode) è verificata qui prima di salvare.
+// { t:'mtc', q, r:[anello: dx,dy,dx,dy…], f:[[proprietà, 'P'|'M'|'N' (senza geometria), [[indici anelli] per poligono]]] }
+function mtcEncode(fc) {
+  for (const q of [1e3, 1e4, 1e5, 1e6]) {
+    const idx = new Map(), r = []; let exact = true;
+    const ring = c => { const k = JSON.stringify(c); if (!idx.has(k)) {
+      const d = []; let px = 0, py = 0;
+      for (const [x, y] of c) { const ix = Math.round(x * q), iy = Math.round(y * q); if (ix / q !== x || iy / q !== y) exact = false; d.push(ix - px, iy - py); px = ix; py = iy; }
+      idx.set(k, r.length); r.push(d); } return idx.get(k); };
+    const f = fc.features.map(ft => { const g = ft.geometry;
+      return !g ? [ft.properties, 'N', []] : g.type === 'Polygon' ? [ft.properties, 'P', [g.coordinates.map(ring)]] : [ft.properties, 'M', g.coordinates.map(p => p.map(ring))]; });
+    if (exact) return { t: 'mtc', q, r, f };
+  }
+  throw new Error('coordinate con più di 6 decimali: formato compatto non applicabile senza perdita');
+}
+function mtcDecode(o) {   // stessa funzione di app/index.html
+  const rings = o.r.map(d => { const c = []; let x = 0, y = 0; for (let i = 0; i < d.length; i += 2) { x += d[i]; y += d[i + 1]; c.push([x / o.q, y / o.q]); } return c; });
+  return { type: 'FeatureCollection', features: o.f.map(([p, t, g]) => ({ type: 'Feature', properties: p,
+    geometry: t === 'N' ? null : t === 'P' ? { type: 'Polygon', coordinates: g[0].map(i => rings[i]) } : { type: 'MultiPolygon', coordinates: g.map(pl => pl.map(i => rings[i])) } })) };
+}
+async function saveCompact(name, text) {
+  const fc = JSON.parse(text), bad = fc.features.filter(f => f.geometry && !/^(Multi)?Polygon$/.test(f.geometry.type));
+  if (bad.length) throw new Error(`${name}: ${bad.length} feature con geometria non poligonale`);
+  const o = mtcEncode(fc), back = mtcDecode(o);
+  if (JSON.stringify(back.features.map(f => [f.properties, f.geometry])) !== JSON.stringify(fc.features.map(f => [f.properties, f.geometry])))
+    throw new Error(name + ': la decodifica non riproduce il file originale');
+  await save(name.replace(/\.json$/, '.mtc.json'), JSON.stringify(o));
+}
+async function buildCompact() {
+  const names = ['cshapes.json', 'cshapes_europe.json', 'naturalearth.json', ...HB_WIN.map(([s]) => `hb_eu_${s}.json`)];
+  for (const n of names) { log('compatto', n, '...'); await saveCompact(n, await (await fetch('/app/data/' + n, { cache: 'no-store' })).text()); }
+  log('FATTO (formato compatto)');
+}
+
+const STEPS = { europe: buildEurope, wikidata: buildWikidata, cities: buildCities, compact: buildCompact };
 const run = STEPS[new URLSearchParams(location.search).get('step')] || buildAll;
 run().catch(e => log('ERRORE', e && e.stack || e));
 </script></body></html>
