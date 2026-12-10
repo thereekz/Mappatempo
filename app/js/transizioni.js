@@ -12,7 +12,7 @@
   const opFor = p => p === 1 ? 0.26 : p === 2 ? 0.36 : 0.46;   // come l'opacità dei territori principali
   const bbCache = new WeakMap();
 
-  const TR = { data: {}, lastY: {}, tf: {}, run: null, lastChange: 0 };
+  const TR = { data: {}, lastY: {}, run: null, lastChange: 0 };
   window.TR = TR;
 
   const asMP = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
@@ -73,13 +73,12 @@
   TR.finish = function () {
     const r = TR.run; if (!r) return;
     TR.run = null;
-    if (TR.tf[r.src]) map.setFilter(r.src + '-fill', TR.tf[r.src]);
+    for (const id of r.hid) map.setFeatureState({ source: r.src, id }, { trh: false });
     map.getSource('tr').setData(EMPTY_FC);
   };
 
-  // chiamata dopo ogni cambio di data di una fonte (tf = filtro per data appena applicato ai suoi livelli)
-  TR.onDate = function (src, y, tf) {
-    TR.tf[src] = tf;
+  // chiamata dopo ogni cambio di data di una fonte
+  TR.onDate = function (src, y) {
     const prev = TR.lastY[src]; TR.lastY[src] = y;
     const fc = TR.data[src];
     if (prev === undefined || !fc || !map.getSource('tr')) return;
@@ -90,11 +89,7 @@
       if (a && !b) co.push(i); else if (b && !a) cn.push(i);
     });
     changed = co.length || cn.length;
-    if (!changed) {
-      // stessa situazione: se c'è una transizione in corso il filtro deve continuare a nascondere i territori animati
-      if (TR.run && TR.run.src === src) map.setFilter(src + '-fill', ['all', tf, TR.run.excl]);
-      return;
-    }
+    if (!changed) return;   // stessa situazione: i territori animati restano nascosti finché la transizione finisce
     // durante l'evoluzione automatica limiti più stretti, perché il calcolo non rallenti lo scorrere del tempo
     const playing = anim && !anim.paused;
     const now = performance.now(), quick = now - TR.lastChange < (playing ? 400 : QUICK_MS);
@@ -193,11 +188,11 @@
     }
     if (!feats.length) return;
 
-    const excl = ['!', ['in', ['id'], ['literal', vn]]];
+    // i nuovi territori inquadrati restano nascosti (stato «trh») mentre la transizione li disegna
     map.getSource('tr').setData({ type: 'FeatureCollection', features: feats });
     map.moveLayer('tr-fill', src + '-case'); map.moveLayer('tr-front', src + '-case');
-    map.setFilter(src + '-fill', ['all', TR.tf[src], excl]);
-    const run = TR.run = { src, excl, t0: performance.now(), dur: anim && !anim.paused ? 700 : 1100, ts: feats.map(f => f.properties.t), state: [] };
+    for (const id of vn) map.setFeatureState({ source: src, id }, { trh: true });
+    const run = TR.run = { src, hid: vn, t0: performance.now(), dur: anim && !anim.paused ? 700 : 1100, ts: feats.map(f => f.properties.t), state: [] };
     const ease = x => x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
     const step = now => {
       if (TR.run !== run) return;

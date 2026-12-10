@@ -275,6 +275,10 @@
   .field input[type=text].bad { border-color: #e06a5a; animation: shake .3s; }
   #play.playing { animation: pulse 1.6s ease-out infinite; }
   #play.waiting { opacity: .7; }
+  /* evoluzione in attesa che la mappa finisca di disegnare l'anno mostrato */
+  #waitMapTxt { display: none; font-size: 11px; letter-spacing: .08em; color: var(--acc); margin-top: 3px; animation: blink 1.2s ease-in-out infinite; }
+  #yearBox.waitMap #eraLabel { display: none; } #yearBox.waitMap #waitMapTxt { display: block; }
+  @keyframes blink { 50% { opacity: .45; } }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(227,183,102,.55); } 100% { box-shadow: 0 0 0 14px rgba(227,183,102,0); } }
   #slider { position: absolute; left: 0; right: 0; top: 7px; width: 100%; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; height: 22px; cursor: pointer; }
   #slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff6e2;
@@ -523,6 +527,7 @@
       <div id="yearLabel" tabindex="0" title="Clicca per scrivere un anno (es. 1492 o 300 a.C.)">–</div>
       <input id="yearEdit" type="text" aria-label="Scrivi un anno" placeholder="es. 300 a.C.">
       <div id="eraLabel">&nbsp;</div>
+      <div id="waitMapTxt" aria-hidden="true">attendo la mappa…</div>
     </div>
     <div id="sliderWrap">
       <div id="track"></div><div id="snaps"></div><div id="rangeSel"><i id="rangeProg"></i></div>
@@ -651,6 +656,9 @@ function posToYear(p) { const t = p / 10000; let acc = 0; for (const [a,b,f] of 
 })();
 
 // ---------- Mappa ----------
+// più processi di disegno in parallelo (MapLibre ne usa uno solo se non indicato): confini, nomi, città,
+// battaglie e OHM non aspettano più l'uno dietro l'altro
+try { maplibregl.setWorkerCount(Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1))); } catch (_) {}
 const map = new maplibregl.Map({
   container: 'map', hash: 'vista', center: [15, 38], zoom: 2.1, maxZoom: 9,
   attributionControl: { compact: true },
@@ -684,22 +692,28 @@ function addSourceLayers(src, attribution) {
   map.addSource(src + '-pt', { type: 'geojson', data: EMPTY });
   const add = (l, base) => { map.addLayer(l); LAYERS[src].push(l.id); BASE_FILTER[l.id] = base || null; if (base) map.setFilter(l.id, base); };
   const hov = (a, b) => ['case', ['boolean', ['feature-state', 'hover'], false], a, b];
+  // fonti con le date (tutte tranne le istantanee antiche): i territori validi nella data mostrata hanno lo stato «on».
+  // Mostrarli e nasconderli così non costringe a ricostruire la mappa a ogni cambio di data (molto più rapido di un filtro).
+  const dated = src !== 'hb';
+  const on = ['boolean', ['feature-state', 'on'], false];
+  const gate = v => dated ? ['case', on, v, 0] : v;
   add({ id: src + '-fill', type: 'fill', source: src, paint: {
     'fill-color': ['to-color', ['get', 'c']], 'fill-antialias': true,
-    'fill-opacity': hov(0.68, ['match', ['get', 'p'], 1, 0.26, 2, 0.36, 0.46]),
+    // «trh»: territorio nascosto mentre la transizione animata lo sta disegnando
+    'fill-opacity': gate(['case', ['boolean', ['feature-state', 'trh'], false], 0, hov(0.68, ['match', ['get', 'p'], 1, 0.26, 2, 0.36, 0.46])]),
     'fill-opacity-transition': { duration: 150 } } });
   // contorno scuro sotto la linea chiara: confini nitidi su qualsiasi sfondo
   add({ id: src + '-case', type: 'line', source: src, layout: { 'line-join': 'round' }, paint: {
-    'line-color': '#0b1220', 'line-opacity': 0.55, 'line-blur': 0.6, 'line-width': lineW(1.6, 4.5) } }, ['>=', ['get', 'p'], 2]);
+    'line-color': '#0b1220', 'line-opacity': gate(0.55), 'line-blur': 0.6, 'line-width': lineW(1.6, 4.5) } }, ['>=', ['get', 'p'], 2]);
   add({ id: src + '-line3', type: 'line', source: src, layout: { 'line-join': 'round' }, paint: {
-    'line-color': '#fff8ea', 'line-opacity': 0.92, 'line-width': lineW(0.6, 2) } }, ['==', ['get', 'p'], 3]);
+    'line-color': '#fff8ea', 'line-opacity': gate(0.92), 'line-width': lineW(0.6, 2) } }, ['==', ['get', 'p'], 3]);
   add({ id: src + '-line2', type: 'line', source: src, layout: { 'line-join': 'round' }, paint: {
-    'line-color': '#fff8ea', 'line-opacity': 0.8, 'line-dasharray': [4, 3], 'line-width': lineW(0.55, 1.7) } }, ['==', ['get', 'p'], 2]);
+    'line-color': '#fff8ea', 'line-opacity': gate(0.8), 'line-dasharray': [4, 3], 'line-width': lineW(0.55, 1.7) } }, ['==', ['get', 'p'], 2]);
   add({ id: src + '-line1', type: 'line', source: src, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: {
-    'line-color': '#ffd9a0', 'line-opacity': 0.8, 'line-dasharray': [0.1, 2.6], 'line-width': lineW(1, 2.6) } }, ['==', ['get', 'p'], 1]);
+    'line-color': '#ffd9a0', 'line-opacity': gate(0.8), 'line-dasharray': [0.1, 2.6], 'line-width': lineW(1, 2.6) } }, ['==', ['get', 'p'], 1]);
   add({ id: src + '-hl', type: 'line', source: src, layout: { 'line-join': 'round' }, paint: {
     'line-color': '#ffe7b0', 'line-width': lineW(1.6, 3.6),
-    'line-opacity': hov(1, 0) } });
+    'line-opacity': gate(hov(1, 0)) } });
   add({ id: src + '-label', type: 'symbol', source: src + '-pt', layout: {
     'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'],
     'text-size': ['interpolate', ['linear'], ['zoom'], 1, ['*', ['get', 'ls'], 0.62], 4, ['get', 'ls'], 7, ['*', ['get', 'ls'], 1.35]],
@@ -709,6 +723,44 @@ function addSourceLayers(src, attribution) {
     'symbol-sort-key': ['-', 0, ['get', 'a']], 'text-padding': 4 },
     paint: { 'text-color': ['case', ['==', ['get', 'dep'], 1], '#d9cfb8', '#fbf3e0'], 'text-halo-color': 'rgba(20,14,6,.85)', 'text-halo-width': 1.5, 'text-halo-blur': 0.5,
       'text-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.85, 3, 1] } });
+}
+
+// ---------- Modifiche che ricostruiscono la mappa (filtri per data di nomi, città, battaglie, OHM) ----------
+// Ogni modifica fa ridisegnare da capo i riquadri della fonte. Se arrivano più in fretta di quanto la mappa riesca
+// a ridisegnarli si accumulano e la mappa resta indietro per minuti: per ogni fonte si tiene solo l'ultima richiesta
+// e la si applica quando la fonte ha finito il lavoro precedente (dopo al massimo 1,5 s la si applica comunque).
+const SCHED = new Map();   // fonte → { fn, t }
+function srcLoaded(id) { try { return !map.getSource(id) || map.isSourceLoaded(id); } catch (_) { return true; } }
+function schedule(src, fn) {
+  const cur = SCHED.get(src);
+  SCHED.set(src, { fn, t: cur ? cur.t : performance.now() });
+  flushSched();
+}
+function flushSched() {
+  const now = performance.now();
+  for (const [src, j] of SCHED) if (srcLoaded(src) || now - j.t > 1500) { SCHED.delete(src); j.fn(); }
+  if (SCHED.size && !flushSched.timer) flushSched.timer = setTimeout(() => { flushSched.timer = 0; flushSched(); }, 40);
+}
+// territori validi nella data mostrata, per fonte (id generati da MapLibre = posizione nell'elenco)
+const ACTIVE = { ce: new Set(), cs: new Set(), ne: new Set() };
+const FC = {};
+function setActive(src, y) {
+  const fc = FC[src]; if (!fc) return false;
+  const now = new Set(), old = ACTIVE[src];
+  fc.features.forEach((f, i) => { const p = f.properties; if (p.s <= y && p.e > y) now.add(i); });
+  let changed = false;
+  for (const i of old) if (!now.has(i)) { map.setFeatureState({ source: src, id: i }, { on: false }); changed = true; }
+  for (const i of now) if (!old.has(i)) { map.setFeatureState({ source: src, id: i }, { on: true }); changed = true; }
+  ACTIVE[src] = now;
+  return changed;
+}
+// la mappa è pronta quando ha disegnato confini e nomi degli Stati della data mostrata (usato dall'evoluzione automatica).
+// OpenHistoricalMap, città e battaglie non fermano il tempo: si aggiornano appena possono (ritardo di frazioni di secondo)
+function mapReady() {
+  if (pending > 0) return false;
+  if (!$('lyBase').checked) return true;
+  for (const s of visSrc) if (SCHED.has(s + '-pt') || !srcLoaded(s) || !srcLoaded(s + '-pt')) return false;
+  return true;
 }
 
 // ---------- OpenHistoricalMap (tile vettoriali, filtrati per data nel browser) ----------
@@ -746,10 +798,11 @@ function addOhm() {
 }
 let ohmKey = null;
 function renderOhm(y, force) {
+  // livelli spenti: nessun lavoro; il filtro si applica quando vengono accesi
+  if (!OHM_LAYERS.some(l => map.getLayoutProperty(l.id, 'visibility') !== 'none')) { ohmKey = null; return; }
   const key = Math.floor(y * 12);
   if (!force && key === ohmKey) return; ohmKey = key;
-  const tf = ohmDateFilter(y);
-  for (const l of OHM_LAYERS) map.setFilter(l.id, ['all', l.base, tf]);
+  schedule('ohm', () => { const tf = ohmDateFilter(y); for (const l of OHM_LAYERS) map.setFilter(l.id, ['all', l.base, tf]); });
 }
 function applyLayerToggles() {
   for (const l of OHM_LAYERS) map.setLayoutProperty(l.id, 'visibility', $('lyOhm' + l.g).checked ? 'visible' : 'none');
@@ -825,27 +878,50 @@ function addWd() {
 async function loadWd(kind) {
   if (wdData[kind]) return wdData[kind];
   wdData[kind] = fetch(`data/wd_${kind === 'city' ? 'cities' : 'battles'}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(fc => { fc = wdPrepare(kind, fc); map.getSource(kind === 'city' ? 'wdc' : 'wdb').setData(fc); addWdIndex(kind, fc); wdKey = null; render(year); return fc; })
+    .then(fc => { fc = wdPrepare(kind, fc); map.getSource(kind === 'city' ? 'wdc' : 'wdb').setData(fc); addWdIndex(kind, fc); wdThresholds(kind, fc);
+      wdKey = wdCityKey = wdBattleKey = null; render(year); return fc; })
     .catch(e => { wdData[kind] = null; toast('Dati Wikidata non disponibili: ' + e.message); });
   return wdData[kind];
 }
-let wdKey = null;
+let wdKey = null, wdCityKey = null, wdBattleKey = null;
+// date in cui cambia l'elenco dei punti visibili: tra due soglie consecutive i filtri darebbero lo stesso risultato
+const WD_T = { city: null, battle: null, bw: {} };
+function countLE(arr, y) { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m] <= y) lo = m + 1; else hi = m; } return lo; }
+function wdThresholds(kind, fc) {
+  if (kind === 'city') { const t = []; for (const f of fc.features) { const p = f.properties; if (p.s !== undefined) t.push(p.s); if (p.e !== undefined) t.push(p.e); } WD_T.city = t.sort((a, b) => a - b); }
+  else { WD_T.battle = fc.features.map(f => f.properties); WD_T.bw = {}; }
+}
+function battleT(w) {   // soglie per una data finestra di anni: inizio della battaglia e fine + finestra
+  if (!WD_T.bw[w]) { const t = []; for (const p of WD_T.battle) t.push(p.bs, p.be + w); WD_T.bw[w] = t.sort((a, b) => a - b); }
+  return WD_T.bw[w];
+}
 function renderWd(y) {
   const key = Math.floor(y * 4); if (key === wdKey) return; wdKey = key;
   // città: dalla fondazione (o prima attestazione) allo scioglimento; senza data documentata solo nel presente
-  const cityF = ['any', ['all', ['has', 's'], ['<=', ['get', 's'], y], ['any', ['!', ['has', 'e']], ['>', ['get', 'e'], y]]]];
-  if (y >= NE_START) cityF.push(['!', ['has', 's']]);
-  for (const id of WD_LAYERS.city) map.setFilter(id, cityF);
-  // battaglie: avvenute (anche solo forse, per le date imprecise) nella finestra che precede l'anno mostrato
+  const ck = (WD_T.city ? countLE(WD_T.city, y) : key) + (y >= NE_START ? 'n' : '');
+  if (ck !== wdCityKey) {
+    wdCityKey = ck;
+    schedule('wdc', () => {
+      const cityF = ['any', ['all', ['has', 's'], ['<=', ['get', 's'], y], ['any', ['!', ['has', 'e']], ['>', ['get', 'e'], y]]]];
+      if (y >= NE_START) cityF.push(['!', ['has', 's']]);
+      for (const id of WD_LAYERS.city) map.setFilter(id, cityF);
+    });
+  }
+  // battaglie: avvenute (anche solo forse, per le date imprecise) nella finestra che precede l'anno mostrato;
+  // sbiadiscono con il passare degli anni (aggiornate ogni mezzo anno)
   const w = battleWin(y);
-  const bF = ['all', ['<=', ['get', 'bs'], y], ['>', ['get', 'be'], y - w]];
-  for (const id of WD_LAYERS.battle) map.setFilter(id, bF);
-  // sbiadiscono con il passare degli anni; le meno note compaiono solo avvicinandosi
-  const age = ['max', 0, ['-', y, ['get', 'be']]], fade = ['-', 1, ['*', 0.75, ['/', age, w]]];
-  const op = k => ['step', ['zoom'], ['case', ['==', ['get', 'tier'], 0], ['*', k, fade], 0],
-    3.2, ['case', ['<=', ['get', 'tier'], 1], ['*', k, fade], 0], 5, ['*', k, fade]];
-  map.setPaintProperty('wdb-dot', 'circle-opacity', op(1)); map.setPaintProperty('wdb-dot', 'circle-stroke-opacity', op(1));
-  map.setPaintProperty('wdb-glow', 'circle-opacity', op(0.35)); map.setPaintProperty('wdb-lbl', 'text-opacity', op(1));
+  const bk = w + '|' + (WD_T.battle ? countLE(battleT(w), y) : '') + '|' + Math.floor(y * 2);
+  if (bk === wdBattleKey) return; wdBattleKey = bk;
+  schedule('wdb', () => {
+    const bF = ['all', ['<=', ['get', 'bs'], y], ['>', ['get', 'be'], y - w]];
+    for (const id of WD_LAYERS.battle) map.setFilter(id, bF);
+    // le meno note compaiono solo avvicinandosi
+    const age = ['max', 0, ['-', y, ['get', 'be']]], fade = ['-', 1, ['*', 0.75, ['/', age, w]]];
+    const op = k => ['step', ['zoom'], ['case', ['==', ['get', 'tier'], 0], ['*', k, fade], 0],
+      3.2, ['case', ['<=', ['get', 'tier'], 1], ['*', k, fade], 0], 5, ['*', k, fade]];
+    map.setPaintProperty('wdb-dot', 'circle-opacity', op(1)); map.setPaintProperty('wdb-dot', 'circle-stroke-opacity', op(1));
+    map.setPaintProperty('wdb-glow', 'circle-opacity', op(0.35)); map.setPaintProperty('wdb-lbl', 'text-opacity', op(1));
+  });
 }
 function applyWdToggles() {
   for (const [kind, cb] of [['city', 'lyCity'], ['battle', 'lyBattle']]) {
@@ -997,11 +1073,11 @@ function render(y) {
   if (window.CMP && CMP.active) CMP.onYear(y);
   const applyDate = src => {
     const key = src + Math.floor(y * 12);
-    if (key === lastKey) return; lastKey = key; clearHover();
+    if (key === lastKey) return; lastKey = key;
     const tf = ['all', ['<=', ['get', 's'], y], ['>', ['get', 'e'], y]];
-    for (const id of LAYERS[src]) map.setFilter(id, BASE_FILTER[id] ? ['all', BASE_FILTER[id], tf] : tf);
-    if (window.TR) TR.onDate(src, y, tf);   // transizione animata verso il nuovo confine
-    map.triggerRepaint();
+    // territori: stato «on» (immediato); nomi: filtro per data, solo quando l'assetto cambia davvero
+    if (setActive(src, y)) { clearHover(); schedule(src + '-pt', () => map.setFilter(src + '-label', tf)); }
+    if (window.TR) TR.onDate(src, y);   // transizione animata verso il nuovo confine
   };
   if (e === 'hb') {
     const snap = hbSnapFor(y);
@@ -1354,9 +1430,12 @@ function setPlayUI() {
   $('play').innerHTML = running ? ICON_PAUSE : ICON_PLAY;
   $('play').classList.toggle('playing', !!running);
   $('play').title = running ? 'Pausa (Spazio)' : anim ? 'Riprendi (Spazio)' : "Avvia l'evoluzione (Spazio)";
+  setPlayUIWait();
   $('rangeProg').style.width = anim ? (Math.min(1, anim.t / anim.dur) * 100) + '%' : '0';
 }
 function stopAnim() { const was = !!anim; anim = null; setPlayUI(); if (was) setYear(year); }
+// fuori dall'evoluzione automatica niente segnale di attesa
+function setPlayUIWait() { if (!anim || anim.paused) { $('play').classList.remove('waiting'); $('yearBox').classList.remove('waitMap'); } }
 function readRange() {
   let ok = true; const v = {};
   for (const id of ['fromInput', 'toInput']) {
@@ -1381,9 +1460,16 @@ $('play').onclick = () => {
 function tick(now) {
   if (!anim || anim.paused) return;
   const dt = now - anim.last; anim.last = now;
-  const waiting = pending > 0;
+  // la mappa comanda: l'anno avanza solo quando la mappa ha finito di disegnare quello attuale
+  const waiting = !mapReady();
+  if (!waiting) anim.t += dt;
+  // quota di tempo passata ad aspettare nell'ultimo secondo circa: il segnale compare se supera la metà
+  // (soglie diverse per accenderlo e spegnerlo, così non lampeggia)
+  const a = Math.min(1, dt / 800);
+  anim.wf = (anim.wf || 0) * (1 - a) + (waiting ? a : 0);
   $('play').classList.toggle('waiting', waiting);
-  if (!waiting) anim.t += dt;                       // se sta caricando dati, il tempo si ferma
+  const box = $('yearBox'), shown = box.classList.contains('waitMap');
+  if (!shown && anim.wf > 0.5) box.classList.add('waitMap'); else if (shown && anim.wf < 0.25) box.classList.remove('waitMap');
   const k = Math.min(1, anim.t / anim.dur);
   const p0 = yearToPos(anim.from), p1 = yearToPos(anim.to);
   setYear(k >= 1 ? anim.to : posToYear(p0 + (p1 - p0) * k));
@@ -1479,7 +1565,9 @@ map.on('load', async () => {
     const o = ohmIds.length ? map.queryRenderedFeatures(box, { layers: ohmIds }) : [];
     if (o.length) return { kind: 'ohm', f: o[0] };
     const fills = visSrc.map(s => s + '-fill');   // ce sopra hb: il primo risultato è il più in alto
-    const b = $('lyBase').checked && fills.length ? map.queryRenderedFeatures(pt, { layers: fills }) : [];
+    // i territori di altre date sono presenti ma trasparenti: contano solo quelli validi nella data mostrata
+    const b = ($('lyBase').checked && fills.length ? map.queryRenderedFeatures(pt, { layers: fills }) : [])
+      .filter(f => f.source === 'hb' || (ACTIVE[f.source] && ACTIVE[f.source].has(f.id)));
     return b.length ? { kind: 'base', f: b[0] } : null;
   };
   map.on('click', e => {
@@ -1528,6 +1616,7 @@ map.on('load', async () => {
     buildChangeYears(cs, ce);
     if (window.TR) TR.data = { cs, ce };
     window.DATA = { cs, ne, ce };
+    Object.assign(FC, { cs, ne, ce });
     map.getSource('ne').setData(ne); map.getSource('ne-pt').setData(makeLabels(ne));
     buildLocalIndex(cs, ne, ce);
   } catch (err) { $('source').textContent = 'Errore nel caricare i dati locali: ' + err.message; }
