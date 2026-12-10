@@ -71,6 +71,16 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
   Mentre registra, il pulsante diventa rosso: cliccandolo si ferma e si salva quanto registrato. La scheda deve restare visibile durante la registrazione.
 - I pannelli dell'interfaccia non compaiono nelle immagini; le fonti sì (obbligatorio per le licenze CC BY-NC-SA e GPL).
 
+## Confronto tra due date
+`app/js/confronta.js`, pulsante "⇆ Confronta" nella barra dell'evoluzione.
+- Una seconda mappa (solo sfondo e confini principali dell'altra data) sta sopra la principale, ritagliata a destra della linea; segue sempre la vista della principale.
+- Elenco dei cambiamenti (solo 1816–2019, CShapes-Europe / CShapes 2.0; prima del 1886 solo l'Europa): per l'area inquadrata,
+  territori passati da uno Stato all'altro e Stati ingranditi/ridotti/comparsi/scomparsi, in km² calcolati sulla sfera.
+  Verificato su Stati attuali: errore sotto l'1-2% (contorni semplificati). Differenze sotto 300 km² escluse.
+  I cambi di nome (es. Impero russo → Unione Sovietica) compaiono come passaggi di territorio.
+- CSV con separatore ";" (si apre direttamente in Excel italiano), con anni, area, fonte e nota.
+- A destra della linea i clic non aprono schede; città, battaglie e livelli OHM sono solo a sinistra.
+
 ## Transizioni animate dei confini
 `app/js/transizioni.js`, con la libreria polygon-clipping (MIT, da CDN). Vale per CShapes-Europe (1816–1885) e CShapes 2.0 (1886–2019).
 - A ogni cambio di confine, solo nell'area inquadrata: si calcolano le parti passate da uno Stato all'altro,

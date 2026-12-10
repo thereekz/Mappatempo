@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
 <script src="js/transizioni.js"></script>
 <script src="js/esporta.js"></script>
+<script src="js/confronta.js"></script>
 <style>
   :root {
     --glass: rgba(14, 18, 28, .72); --glass-b: rgba(255,255,255,.09);
@@ -75,6 +76,39 @@
     color: var(--muted); cursor: pointer; display: grid; place-items: center; font: 700 13px var(--sans); flex: none; transition: all .15s; padding: 0; }
   .icoBtn:hover { color: var(--acc2); background: rgba(227,183,102,.15); }
   .icoBtn svg { width: 14px; height: 14px; transition: transform .25s; }
+  /* confronto tra due date */
+  #mapB { position: absolute; inset: 0; pointer-events: none; }
+  #cmpDiv, #cmpPanel { display: none; }
+  body.comparing #cmpDiv { display: block; position: absolute; top: 0; bottom: 0; width: 0; z-index: 5; cursor: ew-resize; touch-action: none; }
+  #cmpDiv::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #f3d9a4; box-shadow: 0 0 8px rgba(0,0,0,.6); }
+  #cmpDiv::after { content: ""; position: absolute; top: 0; bottom: 0; left: -14px; width: 28px; }   /* area più larga per afferrarla */
+  .cmpGrip { position: absolute; top: 50%; left: -15px; width: 30px; height: 30px; margin-top: -15px; border-radius: 50%; z-index: 1;
+    background: #f3d9a4; box-shadow: 0 2px 10px rgba(0,0,0,.5); }
+  .cmpGrip::before { content: "⟨ ⟩"; display: block; text-align: center; font: 700 12px/30px var(--sans); color: #1b1408; }
+  .cmpChip { position: absolute; top: calc(50% - 56px); padding: 3px 10px; border-radius: 12px; background: rgba(14,18,28,.85); border: 1px solid var(--glass-b);
+    font: 700 18px var(--serif); color: var(--acc2); white-space: nowrap; z-index: 1; }
+  #cmpYA { right: 10px; } #cmpYB { left: 10px; }
+  body.comparing #cmpPanel { display: block; top: 16px; right: 64px; width: 330px; padding: 12px 14px; max-height: calc(100vh - 260px); overflow: auto; z-index: 6; }
+  .cmpTop { display: flex; align-items: center; gap: 6px; }
+  .cmpTop b { font: 700 18px var(--serif); color: var(--acc2); margin-right: 2px; }
+  .cmpFields { flex: 1; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+  .cmpArrow { color: var(--acc); }
+  #cmpYearB { width: 78px; padding: 4px 6px; border-radius: 7px; border: 1px solid var(--glass-b); background: rgba(255,255,255,.06); color: var(--fg); font: 600 12.5px var(--sans); }
+  #cmpYearB.bad { border-color: #e06a5a; }
+  .cmpActions { display: flex; gap: 6px; margin: 10px 0 6px; }
+  .cmpActions button, #cmpBtn { background: rgba(255,255,255,.06); border: 1px solid var(--glass-b); color: var(--fg); border-radius: 14px;
+    padding: 4px 11px; font: 600 11.5px var(--sans); cursor: pointer; }
+  .cmpActions button:hover:not(:disabled), #cmpBtn:hover { background: var(--acc); color: #1b1408; border-color: var(--acc); }
+  .cmpActions button:disabled { opacity: .45; cursor: default; }
+  #cmpBtn[aria-pressed="true"] { background: var(--acc); color: #1b1408; border-color: var(--acc); }
+  .cmpHead { font-weight: 700; margin-top: 4px; } .cmpHead span { display: block; font-weight: 400; font-size: 11px; color: var(--muted); }
+  .cmpSec { margin: 10px 0 3px; font: 600 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--acc); }
+  .cmpRow { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.05); font-size: 12px; }
+  .cmpRow span:last-child { white-space: nowrap; color: var(--acc2); font-variant-numeric: tabular-nums; }
+  .cmpRow i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .cmpRow em { font-style: normal; color: var(--muted); font-size: 11px; }
+  .cmpNote { font-size: 11.5px; color: var(--muted); margin-top: 8px; }
+  @media (max-width: 860px) { body.comparing #cmpPanel { left: 10px; right: 10px; width: auto; top: 74px; max-height: 30vh; } }
   /* menu Esporta */
   #expMenu { position: absolute; top: 48px; right: 12px; z-index: 35; display: none; width: 250px; padding: 4px;
     background: rgba(16,20,30,.97); border: 1px solid var(--glass-b); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
@@ -311,6 +345,7 @@
       <div><h3>Vedere un'evoluzione</h3>
         <p>Inquadra un'area (o usa i pulsanti Europa, Italia…), scegli <i>da</i> / <i>a</i> e la durata, poi premi ▶.</p>
         <p>La vista resta ferma: cambiano solo i confini.</p>
+        <p>Con <b>⇆ Confronta</b> la mappa si divide: a sinistra l'anno mostrato, a destra un secondo anno. Trascina la linea per confrontarli. Tra il 1816 e il 2019 puoi vedere l'elenco dei territori passati di mano nell'area inquadrata e scaricarlo in CSV.</p>
         <p>Con il pulsante <b>⤓</b> in alto salvi la vista come immagine PNG o registri l'evoluzione come video.</p>
         <p>In Europa dal 1816 e nel resto del mondo dal 1886, quando un territorio passa a un altro Stato si colora a poco a poco. È solo un effetto visivo: non mostra come avvenne davvero il passaggio.</p></div>
       <div><h3>Capire i dati</h3>
@@ -362,6 +397,22 @@
   <p>← → un anno · Maiusc + ← → dieci anni · [ ] cambiamento di confini precedente/successivo nell'area inquadrata · Spazio avvia/ferma l'animazione · clic sull'anno per scriverlo</p>
 </div>
 
+<!-- confronto tra due date -->
+<div id="cmpDiv" tabindex="0" role="separator" aria-orientation="vertical" aria-label="Linea del confronto: trascina o usa le frecce">
+  <span id="cmpYA" class="cmpChip"></span><span class="cmpGrip"></span><span id="cmpYB" class="cmpChip"></span>
+</div>
+<div id="cmpPanel" class="glass" role="region" aria-label="Confronto tra due date">
+  <div class="cmpTop">
+    <b>Confronto</b>
+    <span class="cmpFields">anno mostrato <span class="cmpArrow">⇆</span>
+      <input id="cmpYearB" type="text" aria-label="Secondo anno del confronto" title="Secondo anno (a destra della linea): scrivi e premi Invio"></span>
+    <button class="icoBtn" id="cmpSwap" title="Scambia i due anni" aria-label="Scambia i due anni">⇄</button>
+    <button class="icoBtn" id="cmpClose" title="Chiudi il confronto" aria-label="Chiudi il confronto">✕</button>
+  </div>
+  <div class="cmpActions"><button id="cmpCalc">Elenco cambiamenti</button><button id="cmpCsv" disabled>Scarica CSV</button></div>
+  <div id="cmpList"></div>
+</div>
+
 <div id="bottom" class="glass">
   <div id="row1">
     <div id="ctrls">
@@ -388,6 +439,8 @@
     <span class="field">a <input id="toInput" type="text" value="2000" aria-label="Anno di fine"><button class="pick" data-for="toInput" title="Usa l'anno mostrato ora" aria-label="Usa l'anno mostrato come fine"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" stroke="currentColor" stroke-width="2" fill="none"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></span>
     <span class="seg" id="dur"><button data-v="10">10 s</button><button data-v="20" class="on">20 s</button><button data-v="40">40 s</button><button data-v="90">90 s</button></span>
     <label class="chk"><input type="checkbox" id="loop"> ripeti</label>
+    <span class="vsep"></span>
+    <button id="cmpBtn" aria-pressed="false" title="Confronta l'anno mostrato con un altro anno, con la mappa divisa">⇆ Confronta</button>
     <span class="vsep"></span>
     <span id="presets"></span>
     <span class="hint" id="rate"></span>
@@ -815,6 +868,7 @@ function render(y) {
   setEra(e, withCe);
   if (OHM_LAYERS.length) renderOhm(y);
   if (map.getLayer('wdc-dot')) renderWd(y);
+  if (window.CMP && CMP.active) CMP.onYear(y);
   const applyDate = src => {
     const key = src + Math.floor(y * 12);
     if (key === lastKey) return; lastKey = key; clearHover();
@@ -1258,6 +1312,7 @@ function popupHtml(f) {
 readState(); showRange(); updateRate();
 $('shareBtn').onclick = copyLink;
 if (window.EXP) EXP.init();
+if (window.CMP) CMP.init();
 for (const id of ['lyBase', 'lyOhm2', 'lyOhm4', 'lyOhm6', 'lyCity', 'lyBattle', 'fromInput', 'toInput']) $(id).addEventListener(id.startsWith('ly') ? 'change' : 'input', writeState);
 const syncSeg = () => $('dur').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('on'))));
 $('dur').addEventListener('click', syncSeg); syncSeg();
@@ -1278,6 +1333,7 @@ map.on('load', async () => {
 
   // un solo gestore per click e passaggio del mouse: prima battaglie e città, poi i nomi OHM, poi i territori principali
   const pick = pt => {
+    if (window.CMP && CMP.active && pt.x > CMP.divX()) return null;   // a destra della linea c'è l'altra data
     const box = [[pt.x - 6, pt.y - 6], [pt.x + 6, pt.y + 6]];
     const wdIds = ['wdb-dot', 'wdc-dot'].filter(id => map.getLayoutProperty(id, 'visibility') !== 'none');
     // i punti resi trasparenti (meno noti, a zoom basso) non si possono cliccare
@@ -1335,6 +1391,7 @@ map.on('load', async () => {
     map.getSource('ce').setData(ce); map.getSource('ce-pt').setData(makeLabels(ce));
     buildChangeYears(cs, ce);
     if (window.TR) TR.data = { cs, ce };
+    window.DATA = { cs, ne, ce };
     map.getSource('ne').setData(ne); map.getSource('ne-pt').setData(makeLabels(ne));
     buildLocalIndex(cs, ne, ce);
   } catch (err) { $('source').textContent = 'Errore nel caricare i dati locali: ' + err.message; }
