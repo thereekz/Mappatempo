@@ -13,6 +13,7 @@
 <script src="js/esporta.js"></script>
 <script src="js/confronta.js"></script>
 <script src="js/percorsi.js"></script>
+<script src="js/quiz.js"></script>
 <style>
   :root {
     --glass: rgba(14, 18, 28, .72); --glass-b: rgba(255,255,255,.09);
@@ -45,6 +46,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   #legend { margin-top: 12px; display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
   #legend div { display: flex; align-items: center; gap: 10px; }
+  .lgDep { flex: none; width: 52px; font: 600 10.5px var(--sans); color: #d9cfb8; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   #toast { position: absolute; left: 50%; top: 18px; transform: translate(-50%, -20px); opacity: 0; z-index: 40; pointer-events: none;
     background: #fff3d6; color: #1b1408; font: 600 12.5px var(--sans); padding: 8px 14px; border-radius: 20px; box-shadow: 0 6px 20px rgba(0,0,0,.4);
@@ -149,6 +151,34 @@
   .tcDots { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
   .tcDots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.25); } .tcDots i.on { background: var(--acc); }
   body.touring #cmpPanel { display: none !important; }
+  /* quiz */
+  #quizCard { top: 16px; right: 64px; width: 360px; padding: 14px 16px 12px; z-index: 7; max-height: calc(100vh - 40px); overflow: auto; }
+  #quizCard[hidden] { display: none; }
+  #quizBtn[aria-pressed="true"] { color: #1b1408; background: var(--acc); border-color: var(--acc); }
+  body.quizzing #top, body.quizzing #bottom, body.quizzing #cmpPanel, body.quizzing #tourPanel, body.quizzing #tourCard,
+  body.quizzing #tip, body.quizzing .maplibregl-popup { display: none !important; }
+  body.quizzing #quizCard { display: block; }
+  .qzBig { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 9px 12px; border-radius: 10px; cursor: pointer;
+    background: rgba(255,255,255,.05); border: 1px solid var(--glass-b); color: var(--fg); font: 700 14px var(--sans); }
+  .qzBig span { display: block; margin-top: 2px; font: 400 11.5px var(--sans); color: var(--muted); }
+  .qzBig:hover { border-color: var(--acc); background: rgba(227,183,102,.12); }
+  .qzGuess { margin-top: 12px; text-align: center; }
+  .qzGuess output { display: block; font: 700 34px var(--serif); color: var(--acc2); font-variant-numeric: tabular-nums; }
+  .qzGuess input { width: 100%; accent-color: var(--acc); }
+  .qzEnds { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .qzOpts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 12px; }
+  .qzOpts button { padding: 9px 8px; border-radius: 10px; border: 1px solid var(--glass-b); background: rgba(255,255,255,.06);
+    color: var(--fg); font: 600 12.5px var(--sans); cursor: pointer; }
+  .qzOpts button:hover:not(:disabled) { background: var(--acc); color: #1b1408; border-color: var(--acc); }
+  .qzOpts button:disabled { cursor: default; opacity: .6; }
+  .qzOpts button.ok { opacity: 1; background: #3f7d4e; border-color: #6fc283; color: #fff; }
+  .qzOpts button.no { opacity: 1; background: #8a3b32; border-color: #e07a6d; color: #fff; }
+  .qzFb { margin-top: 12px; padding: 8px 10px; border-radius: 8px; line-height: 1.45; font-size: 12.5px; border-left: 3px solid; }
+  .qzFb.good { background: rgba(111,194,131,.12); border-color: #6fc283; }
+  .qzFb.mid { background: rgba(227,183,102,.12); border-color: var(--acc); }
+  .qzFb.bad { background: rgba(224,122,109,.12); border-color: #e07a6d; }
+  .qzClue { display: block; margin-top: 4px; color: var(--muted); font-size: 11.5px; }
+  @media (max-width: 860px) { #quizCard { left: 10px; right: 10px; width: auto; top: 10px; max-height: 52vh; } }
   /* modalità incorporata in un altro sito */
   #openFull { display: none; }
   body.embed #top, body.embed #row2, body.embed #collBottom, body.embed #tourBtn, body.embed #cmpPanel { display: none !important; }
@@ -352,6 +382,7 @@
     <button class="icoBtn" id="shareBtn" title="Copia il link a questa vista (anno, area, livelli)" aria-label="Copia link"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
     <button class="icoBtn" id="expBtn" title="Esporta immagine o video" aria-label="Esporta" aria-haspopup="menu" aria-expanded="false" aria-controls="expMenu"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <button class="icoBtn" id="tourBtn" title="Percorsi guidati: crea una lezione a tappe e condividila" aria-label="Percorsi guidati" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 21V4m0 0h11l-2 4 2 4H5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="icoBtn" id="quizBtn" title="Quiz: che anno è? indovina lo Stato · sfida del giorno" aria-label="Quiz" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="4.5" stroke="currentColor" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg></button>
     <button class="icoBtn" id="helpBtn" title="Guida e scorciatoie (?)" aria-label="Guida">?</button>
     <button class="icoBtn" id="collTop" title="Riduci / espandi il pannello" aria-label="Riduci pannello" aria-expanded="true"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </div>
@@ -372,6 +403,7 @@
     <div><svg width="36" height="8"><line x1="0" y1="4" x2="36" y2="4" stroke="#0b1220" stroke-width="4" opacity=".7"/><line x1="0" y1="4" x2="36" y2="4" stroke="#fff" stroke-width="1.8"/></svg>Documentato / stabilito per legge</div>
     <div><svg width="36" height="8"><line x1="0" y1="4" x2="36" y2="4" stroke="#fff" stroke-width="1.5" stroke-dasharray="6 4"/></svg>Abbastanza preciso</div>
     <div><svg width="36" height="8"><line x1="0" y1="4" x2="36" y2="4" stroke="#ffd9a0" stroke-width="2" stroke-dasharray="1.5 4" stroke-linecap="round"/></svg>Approssimativo / incerto</div>
+    <div><span class="lgDep">Senegal</span>Nome in minuscolo: territorio non indipendente (1816–2019)</div>
   </div>
   <div id="layers">
     <div class="t">Livelli</div>
@@ -403,7 +435,10 @@
         <p>Con il pulsante <b>⤓</b> in alto salvi la vista come immagine PNG o registri l'evoluzione come video.</p>
         <p>In Europa dal 1816 e nel resto del mondo dal 1886, quando un territorio passa a un altro Stato si colora a poco a poco. È solo un effetto visivo: non mostra come avvenne davvero il passaggio.</p></div>
       <div><h3>Capire i dati</h3>
-        <p>Clicca su un territorio o su un nome per vedere fonte, date e precisione. Linee continue = confini documentati, puntinate = incerti.</p></div>
+        <p>Clicca su un territorio o su un nome per vedere fonte, date e precisione. Linee continue = confini documentati, puntinate = incerti.</p>
+        <p>Dal 1816 al 2019 i nomi in minuscolo indicano territori non indipendenti (colonie, protettorati, zone occupate).</p></div>
+      <div><h3>Quiz</h3>
+        <p>Con il pulsante a bersaglio in alto: <b>Che anno è?</b> (guardi i confini e indovini l'anno), <b>Indovina lo Stato</b> e la <b>sfida del giorno</b>, 5 domande uguali per tutti da condividere.</p></div>
       <div><h3>Scorciatoie</h3>
         <table class="keys">
           <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>un anno</td></tr>
@@ -432,8 +467,12 @@
   <p>Stati europei anno per anno (ETH Zurigo): in Europa i confini cambiano ogni anno documentato, non più a istantanee. Fuori dall'Europa restano le istantanee di historical-basemaps, da cui l'area europea è ritagliata. Ai margini del ritaglio sono possibili piccoli vuoti o sovrapposizioni negli anni in cui la copertura europea cambia.<br>
   <a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">icr.ethz.ch/data/cshapes</a> · CC BY-NC-SA 4.0 (uso non commerciale)</p>
   <h3><span class="dot" style="background:var(--cs)"></span>1886 – 2019 · CShapes 2.0</h3>
-  <p>Stati indipendenti e territori dipendenti, con data di inizio e fine al giorno (ETH Zurigo). Schvitz et al., <i>Journal of Conflict Resolution</i>, 2022. Geometrie semplificate per la visualizzazione.<br>
-  <a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">icr.ethz.ch/data/cshapes</a> · CC BY-NC-SA 4.0 (uso non commerciale)</p>
+  <p>Stati indipendenti e territori dipendenti, con data di inizio e fine al giorno (ETH Zurigo). Schvitz et al., <i>Journal of Conflict Resolution</i>, 2022. Geometrie semplificate per la visualizzazione.
+  CShapes chiama molti territori coloniali con il nome dello Stato nato dopo (es. «Senegal» nel 1918): per questo i territori che in quella data
+  <b>non erano Stati indipendenti</b> hanno il nome scritto in minuscolo, e il popup lo indica con la data dell'indipendenza.
+  La distinzione segue la lista degli Stati indipendenti di Gleditsch e Ward (la stessa su cui si basa CShapes).<br>
+  <a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">icr.ethz.ch/data/cshapes</a> · CC BY-NC-SA 4.0 (uso non commerciale) ·
+  <a href="http://ksgleditsch.com/statelist.html" target="_blank" rel="noopener">lista Gleditsch &amp; Ward</a> (Gleditsch e Ward, <i>International Interactions</i>, 1999)</p>
   <h3><span class="dot" style="background:var(--ne)"></span>Dal 2020 · Natural Earth</h3>
   <p>Confini attuali <i>de facto</i>, scala 1:50 milioni.<br>
   <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">naturalearthdata.com</a> · pubblico dominio</p>
@@ -454,6 +493,7 @@
 <!-- percorsi guidati -->
 <div id="tourPanel" class="glass" role="region" aria-label="Percorso guidato" hidden></div>
 <div id="tourCard" class="glass" role="region" aria-label="Tappa del percorso" aria-live="polite" hidden></div>
+<div id="quizCard" class="glass" role="region" aria-label="Quiz" hidden></div>
 <a id="openFull" class="glass" target="_blank" rel="noopener" href="./">Mappatempo <span>apri a schermo intero ↗</span></a>
 
 <!-- confronto tra due date -->
@@ -586,7 +626,7 @@ function makeLabels(fc) {
     const li = labelInfo(f.geometry); if (!li) continue;
     const ls = Math.max(9, Math.min(19, 5 + 1.75 * Math.log10(li.km2 + 1)));
     out.push({ type: 'Feature', geometry: { type: 'Point', coordinates: li.pt },
-      properties: { n: f.properties.n, s: f.properties.s, e: f.properties.e, ls, a: li.km2 } });
+      properties: { n: f.properties.n, s: f.properties.s, e: f.properties.e, ls, a: li.km2, dep: f.properties.dep || 0 } });
   }
   return { type: 'FeatureCollection', features: out };
 }
@@ -663,9 +703,11 @@ function addSourceLayers(src, attribution) {
   add({ id: src + '-label', type: 'symbol', source: src + '-pt', layout: {
     'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'],
     'text-size': ['interpolate', ['linear'], ['zoom'], 1, ['*', ['get', 'ls'], 0.62], 4, ['get', 'ls'], 7, ['*', ['get', 'ls'], 1.35]],
-    'text-transform': 'uppercase', 'text-letter-spacing': 0.09, 'text-max-width': 7, 'text-line-height': 1.1,
+    // territori non indipendenti (colonie, protettorati, zone occupate): nome in minuscolo, come negli atlanti
+    'text-transform': ['case', ['==', ['get', 'dep'], 1], 'none', 'uppercase'],
+    'text-letter-spacing': ['case', ['==', ['get', 'dep'], 1], 0.02, 0.09], 'text-max-width': 7, 'text-line-height': 1.1,
     'symbol-sort-key': ['-', 0, ['get', 'a']], 'text-padding': 4 },
-    paint: { 'text-color': '#fbf3e0', 'text-halo-color': 'rgba(20,14,6,.85)', 'text-halo-width': 1.5, 'text-halo-blur': 0.5,
+    paint: { 'text-color': ['case', ['==', ['get', 'dep'], 1], '#d9cfb8', '#fbf3e0'], 'text-halo-color': 'rgba(20,14,6,.85)', 'text-halo-width': 1.5, 'text-halo-blur': 0.5,
       'text-opacity': ['interpolate', ['linear'], ['zoom'], 1, 0.85, 3, 1] } });
 }
 
@@ -906,11 +948,27 @@ function csName(p) {
   }
   return p.n;
 }
+// Territori non indipendenti in CShapes 2.0: la versione non cade in un periodo di indipendenza della lista Gleditsch & Ward
+// (data/gw_indipendenza.json, da http://ksgleditsch.com/data/iisystem.dat; la lista finisce nel 2017 = «ancora indipendente»).
+// Se lo status cambia dentro una versione (pochi casi, di giorni o mesi) conta l'inizio o la fine della versione.
+function markDep(cs, gw) {
+  for (const f of cs.features) {
+    const p = f.properties, iv = gw[p.gw] || [];
+    const ind = d => iv.some(([a, b]) => a <= d && d <= b);
+    if (ind(p.sd) || ind(p.ed)) continue;
+    p.dep = 1;
+    const nx = iv.find(([a]) => a > p.ed);   // indipendenza successiva, se c'è
+    if (nx) p.indip = nx[0];
+  }
+}
 async function loadLocal(url, src) {
   const fc = await (await fetch(url)).json();
   const fix = { ce: ceName, cs: csName }[src];
   if (fix) for (const f of fc.features) { const n = fix(f.properties); if (n !== f.properties.n) { f.properties.n0 = f.properties.n; f.properties.n = n; } }
+  // alcuni nomi sono troncati nei dati originali, es. «Hesse-Darmstadt (Ducal»: chiudo la parentesi
+  for (const f of fc.features) { const n = f.properties.n || ''; if ((n.match(/\(/g) || []).length > (n.match(/\)/g) || []).length) f.properties.n = n + ')'; }
   for (const f of fc.features) f.properties.c = colorFor(src === 'ne' ? f.properties.sov : f.properties.n);
+  if (src === 'ce') for (const f of fc.features) if (f.properties.st && f.properties.st !== 'indipendente') f.properties.dep = 1;
   return fc;
 }
 
@@ -984,6 +1042,7 @@ function readState() {
 let stateTimer = null;
 function writeState() {
   clearTimeout(stateTimer);
+  if (window.QUIZ && QUIZ.active) return;   // durante il quiz l'anno nell'indirizzo svelerebbe la risposta
   stateTimer = setTimeout(() => {
     const p = hashParams();
     p.set('anno', String(+year.toFixed(4)));
@@ -1012,7 +1071,7 @@ function setYear(y, { fromSlider = false } = {}) {
   year = Math.max(-123000, Math.min(MAX_YEAR, y));
   $('yearLabel').textContent = fmtYear(year);
   $('slider').setAttribute('aria-valuetext', fmtYear(year));
-  if (!anim || anim.paused) { announce(`${fmtYear(year)}, ${eraName(year)}`); writeState(); }
+  if ((!anim || anim.paused) && !(window.QUIZ && QUIZ.hideYear)) { announce(`${fmtYear(year)}, ${eraName(year)}`); writeState(); }
   // nel periodo CShapes le date sono al giorno: mostriamo anche giorno e mese
   if (year >= CS_START && year < NE_START && (!anim || anim.paused)) {
     const yi = Math.floor(year), leap = (yi % 4 === 0 && yi % 100 !== 0) || yi % 400 === 0;
@@ -1197,7 +1256,7 @@ $('helpClose').onclick = () => toggleHelp(false);
 $('help').addEventListener('click', e => { if (e.target.id === 'help') toggleHelp(false); });
 // alla prima visita mostriamo la guida una volta
 // (non dentro un percorso guidato o una mappa incorporata in un altro sito)
-try { if (!/(^|[#&])(embed|percorso)=/.test(location.hash) && !localStorage.getItem('atlante.helpSeen')) { localStorage.setItem('atlante.helpSeen', '1'); setTimeout(() => toggleHelp(true), 1600); } } catch (_) {}
+try { if (!/(^|[#&])(embed|percorso|quiz)=/.test(location.hash) && !localStorage.getItem('atlante.helpSeen')) { localStorage.setItem('atlante.helpSeen', '1'); setTimeout(() => toggleHelp(true), 1600); } } catch (_) {}
 
 // anno modificabile: clic sull'anno grande, si scrive, Invio
 function startEdit() {
@@ -1269,6 +1328,7 @@ $('dur').addEventListener('click', e => { const b = e.target.closest('button'); 
   $('dur').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); durSec = +b.dataset.v; });
 addEventListener('keydown', e => {
   if (e.target.closest && e.target.closest('input[type=text], textarea, [contenteditable]')) return;
+  if (window.QUIZ && QUIZ.active) return;   // nel quiz le scorciatoie (anno, guida…) sono spente
   if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); stopAnim();
     setYear(Math.floor(year) + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1)); }
   if (e.code === 'Space') { e.preventDefault(); $('play').click(); }
@@ -1365,6 +1425,9 @@ function popupHtml(f) {
     row('Fonte', '<a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">CShapes-Europe</a><br><span class="pp-k">ETH Zurigo · CC BY-NC-SA 4.0</span>');
   } else if (p.src === 'cshapes') {
     row('Validità', `${fmtDate(p.sd)} → ${fmtDate(p.ed)}`);
+    if (p.dep) row('Status', `non indipendente <span class="pp-k">(colonia, protettorato, mandato o occupazione)</span>` +
+      (p.indip ? `<br><span class="pp-k">Stato indipendente dal ${fmtDate(p.indip)}</span>` : '') +
+      `<br><span class="pp-k">nome dello Stato successore, come in CShapes · status secondo Gleditsch &amp; Ward</span>`);
     if (p.n0) row('Nome nel dataset', `${escH(p.n0)} <span class="pp-k">(nome composto usato da CShapes per tutto il periodo)</span>`);
     if (p.cap) row('Capitale', escH(p.cap));
     row('Precisione', prec);
@@ -1383,6 +1446,7 @@ $('shareBtn').onclick = copyLink;
 if (window.EXP) EXP.init();
 if (window.CMP) CMP.init();
 if (window.TOUR) TOUR.init();
+if (window.QUIZ) QUIZ.init();
 for (const id of ['lyBase', 'lyOhm2', 'lyOhm4', 'lyOhm6', 'lyCity', 'lyBattle', 'fromInput', 'toInput']) $(id).addEventListener(id.startsWith('ly') ? 'change' : 'input', writeState);
 const syncSeg = () => $('dur').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('on'))));
 $('dur').addEventListener('click', syncSeg); syncSeg();
@@ -1404,6 +1468,7 @@ map.on('load', async () => {
   // un solo gestore per click e passaggio del mouse: prima battaglie e città, poi i nomi OHM, poi i territori principali
   const pick = pt => {
     if (window.CMP && CMP.active && pt.x > CMP.divX()) return null;   // a destra della linea c'è l'altra data
+    if (window.QUIZ && QUIZ.active) return null;                      // nel quiz i nomi non si svelano al passaggio del mouse
     const box = [[pt.x - 6, pt.y - 6], [pt.x + 6, pt.y + 6]];
     const wdIds = ['wdb-dot', 'wdc-dot'].filter(id => map.getLayoutProperty(id, 'visibility') !== 'none');
     // i punti resi trasparenti (meno noti, a zoom basso) non si possono cliccare
@@ -1455,8 +1520,9 @@ map.on('load', async () => {
   setYear(year);
   setLoading(+1);
   try {
-    const [cs, ne, ce] = await Promise.all([loadLocal('data/cshapes.json', 'cs'), loadLocal('data/naturalearth.json', 'ne'),
-      loadLocal('data/cshapes_europe.json', 'ce')]);
+    const [cs, ne, ce, gw] = await Promise.all([loadLocal('data/cshapes.json', 'cs'), loadLocal('data/naturalearth.json', 'ne'),
+      loadLocal('data/cshapes_europe.json', 'ce'), fetch('data/gw_indipendenza.json').then(r => r.ok ? r.json() : null).catch(() => null)]);
+    if (gw) markDep(cs, gw);
     map.getSource('cs').setData(cs); map.getSource('cs-pt').setData(makeLabels(cs));
     map.getSource('ce').setData(ce); map.getSource('ce-pt').setData(makeLabels(ce));
     buildChangeYears(cs, ce);
@@ -1469,6 +1535,7 @@ map.on('load', async () => {
   lastKey = null; render(year); renderOhm(year, true);
   $('loader').classList.add('gone');
   if (window.TOUR) TOUR.boot();   // un percorso guidato nel link parte da solo
+  if (window.QUIZ) QUIZ.boot();   // #quiz=giorno apre la sfida del giorno
   // a volte il globo non si ridisegna da solo quando i dati arrivano dal worker: lo forziamo
   map.on('sourcedata', e => { if (e.isSourceLoaded && ['hb', 'ce', 'cs', 'ne', 'hb-pt', 'ce-pt', 'cs-pt', 'ne-pt'].includes(e.sourceId)) map.triggerRepaint(); });
   setTimeout(() => map.triggerRepaint(), 300);

@@ -18,6 +18,7 @@ Poi aprire http://localhost:8765/ nel browser.
 - `app/data/cshapes.json` – CShapes 2.0 semplificato (1886–2019)
 - `app/data/naturalearth.json` – Natural Earth 1:50M semplificato (dal 2020)
 - `app/data/cshapes_europe.json` – CShapes-Europe semplificato (Europa 1816–1885, anno per anno)
+- `app/data/gw_indipendenza.json` – periodi di indipendenza di ogni Stato (codice Gleditsch & Ward), convertiti da `raw/gw/iisystem.dat`
 - `app/data/hb_eu_<anno>.json` – le istantanee historical-basemaps 1815–1880 con l'area europea ritagliata
 - historical-basemaps (le altre istantanee, fino al 1880) è caricato online, da jsDelivr o in alternativa da GitHub
 - `tools/build.html` – rigenera i file in `app/data` dai dati originali in `raw/` (aprirlo con il server attivo; `build.html?step=europe` per la parte europea)
@@ -30,12 +31,18 @@ Poi aprire http://localhost:8765/ nel browser.
 - OpenHistoricalMap – CC0 – https://www.openhistoricalmap.org/
 - Wikidata (città e battaglie) – CC0 – https://www.wikidata.org/
 - Sfondo NASA Blue Marble tramite GIBS
+- Lista degli Stati indipendenti di Gleditsch & Ward (Gleditsch e Ward, *International Interactions* 25, 1999) – http://ksgleditsch.com/statelist.html – file `iisystem.dat`, scaricato il 10/12/2026 (la lista arriva al 2017)
 
 ## Limiti noti
 - Prima del 1886 la mappa procede a istantanee: tra un'istantanea e la successiva resta ferma (in Europa dal 1816 i confini cambiano invece anno per anno).
 - Europa 1816–1885: ai margini del ritaglio sono possibili piccoli vuoti o sovrapposizioni; i frammenti costieri sotto i 3000 km² sono rimossi.
 - CShapes-Europe usa il nome dello Stato successore: "Germany" prima del 1871 è mostrato come "Prussia", "Austria-Hungary" prima del 1867 come "Impero austriaco" (il nome originale resta nel popup). Gli altri nomi sono in inglese come nel dataset.
-- CShapes usa nomi convenzionali (ad esempio "Russia (Soviet Union)" anche per il 1914).
+- CShapes usa nomi convenzionali (ad esempio "Russia (Soviet Union)" anche per il 1914): i più comuni sono corretti in base alla data.
+- CShapes 2.0 include colonie e territori dipendenti, spesso con il nome dello Stato nato dopo ("Senegal" nel 1918). Una versione è
+  segnata come non indipendente (nome in minuscolo, riga "Status" nel popup) se né la sua data di inizio né quella di fine cadono in un periodo
+  di indipendenza della lista Gleditsch & Ward. La lista finisce nel 2017: chi è indipendente nel 2017 è considerato tale fino al 2019.
+  Lo status è quello della lista (ad esempio l'Etiopia resta indipendente durante l'occupazione italiana 1936–1941).
+  Nomi troncati nei dati originali (es. "Hesse-Darmstadt (Ducal") sono completati con la parentesi di chiusura.
 - Le geometrie di CShapes sono semplificate: a zoom molto alto i confini sono poco dettagliati.
 - Le coste dello sfondo sono quelle attuali.
 
@@ -100,6 +107,19 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - È un effetto visivo, non una ricostruzione di come avvenne il passaggio (scritto anche nella guida).
 - Salta l'effetto (cambio istantaneo) se i territori cambiati nella vista sono più di 24, se il calcolo supera 160 ms
   (80 ms durante l'evoluzione automatica), se i cambiamenti sono troppo ravvicinati o se il sistema chiede animazioni ridotte.
+
+## Quiz
+`app/js/quiz.js`, pulsante a bersaglio in alto. Le domande usano solo CShapes-Europe (1816–1885) e CShapes 2.0 (1886–2019).
+- **Che anno è?** – la mappa mostra un'area (Europa dal 1816; Europa orientale e Medio Oriente, Africa, Asia dal 1886) a una data nascosta;
+  si sceglie l'anno con un cursore. Punti: 100 fino a 1 anno di errore, poi in calo fino a 0 a 31 anni. Dopo la risposta un indizio:
+  lo Stato visibile con la vita più breve.
+- **Indovina lo Stato** – uno Stato evidenziato in giallo, nomi nascosti, 4 alternative scelte tra gli Stati più vicini. Solo Stati indipendenti
+  di almeno 40.000 km² a quella data (le colonie sono escluse perché CShapes usa spesso il nome dello Stato successore).
+- **Sfida del giorno** – 5 domande alternate, generate dalla data (stesso seme per tutti nello stesso giorno, secondo l'ora locale).
+  Il risultato e la serie di giorni restano nel browser; «Condividi» copia punteggio e quadratini colorati con il link `#quiz=giorno`.
+- Durante il quiz l'anno non va nell'indirizzo, le scorciatoie da tastiera e i nomi al passaggio del mouse sono spenti,
+  e restano solo i confini principali. All'uscita tornano anno, vista e livelli di prima.
+- Link diretti: `#quiz=giorno`, `#quiz=anno`, `#quiz=stato`.
 
 ## Online
 **https://mappatempo.netlify.app/**

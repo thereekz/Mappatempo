@@ -11,6 +11,7 @@ Ogni file di dati mantiene la licenza della sua fonte:
 | `hb_eu_*.json` | historical-basemaps (A. Ourednik) – istantanee con l'area europea ritagliata | GPL-3.0 |
 | `naturalearth.json` | Natural Earth | pubblico dominio |
 | `wd_cities.json`, `wd_battles.json` | Wikidata | CC0 |
+| `gw_indipendenza.json` | Lista degli Stati indipendenti di Gleditsch & Ward (1999), `iisystem.dat` – solo codici e date, riformattati | dati scaricabili liberamente dal sito degli autori (http://ksgleditsch.com/statelist.html); condizioni d'uso da verificare lì, citare Gleditsch e Ward 1999 |
 
 Caricati online durante l'uso: le altre istantanee di historical-basemaps (GPL-3.0),
 i tile di OpenHistoricalMap (CC0), lo sfondo NASA Blue Marble tramite GIBS.

@@ -76,9 +76,10 @@
       m.addLayer({ id: 'b-label', type: 'symbol', source: 'b-pt', layout: {
         'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 1, ['*', ['get', 'ls'], 0.62], 4, ['get', 'ls'], 7, ['*', ['get', 'ls'], 1.35]],
-        'text-transform': 'uppercase', 'text-letter-spacing': 0.09, 'text-max-width': 7, 'text-line-height': 1.1,
+        'text-transform': ['case', ['==', ['get', 'dep'], 1], 'none', 'uppercase'],
+        'text-letter-spacing': ['case', ['==', ['get', 'dep'], 1], 0.02, 0.09], 'text-max-width': 7, 'text-line-height': 1.1,
         'symbol-sort-key': ['-', 0, ['get', 'a']], 'text-padding': 4 },
-        paint: { 'text-color': '#fbf3e0', 'text-halo-color': 'rgba(20,14,6,.85)', 'text-halo-width': 1.5, 'text-halo-blur': 0.5 } });
+        paint: { 'text-color': ['case', ['==', ['get', 'dep'], 1], '#d9cfb8', '#fbf3e0'], 'text-halo-color': 'rgba(20,14,6,.85)', 'text-halo-width': 1.5, 'text-halo-blur': 0.5 } });
       showB();
     });
     return m;
