@@ -235,8 +235,8 @@
     const text = `Mappatempo · sfida del ${dayTxt(g.key)}\n${tot}/${g.qs.length * 100} ${g.pts.map(mark).join('')}`;
     try {
       if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ text, url }); return; }
-      await navigator.clipboard.writeText(text + '\n' + url); toast('Risultato copiato: incollalo dove vuoi');
-    } catch (err) { if (err && err.name !== 'AbortError') window.prompt('Copia questo testo:', text + '\n' + url); }
+    } catch (err) { if (err && err.name === 'AbortError') return; }   // condivisione annullata dall'utente
+    copyText(text + '\n' + url, 'Risultato copiato: incollalo dove vuoi');
   }
 
   // ---------- risultato della sfida del giorno e serie di giorni ----------

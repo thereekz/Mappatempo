@@ -224,10 +224,7 @@
     return url;
   }
   const iframe = src => `<iframe src="${src}" width="100%" height="620" style="border:0;border-radius:8px" allow="fullscreen" loading="lazy" title="Mappatempo"></iframe>`;
-  async function copy(text, msg) {
-    try { await navigator.clipboard.writeText(text); toast(msg); }
-    catch (_) { window.prompt('Copia questo testo:', text); }
-  }
+  const copy = (text, msg) => copyText(text, msg);   // index.html: se la copia non è permessa mostra il testo da copiare
 
   // ---------- avvio ----------
   T.init = function () {

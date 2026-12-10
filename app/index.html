@@ -27,6 +27,13 @@
     background: radial-gradient(ellipse at 50% 40%, #0d1a33 0%, #060a14 55%, #020308 100%); }
   /* cielo stellato dietro al globo */
   #stars { position: absolute; inset: 0; pointer-events: none; opacity: .8; }
+  #copyBox { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #copyBox[hidden] { display: none; }
+  #copyBox .cbIn { width: min(520px, 100%); background: #141b2b; border: 1px solid rgba(255,255,255,.15); border-radius: 12px; padding: 12px 14px; color: #e8e2d4; font: 13px/1.4 system-ui, sans-serif; }
+  #copyBox .cbHead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-weight: 600; }
+  #copyBox .cbHead button { background: none; border: 0; color: inherit; font-size: 16px; cursor: pointer; padding: 4px 8px; }
+  #copyBox textarea { width: 100%; box-sizing: border-box; background: #0b1220; color: #e8e2d4; border: 1px solid rgba(255,255,255,.2); border-radius: 8px; padding: 8px; font: 12px/1.4 ui-monospace, monospace; resize: vertical; }
+  #copyBox .cbNote { margin-top: 6px; opacity: .7; font-size: 12px; }
   #map { position: absolute; inset: 0; }
   .maplibregl-canvas { outline: none; }
 
@@ -643,8 +650,11 @@ function posToYear(p) { const t = p / 10000; let acc = 0; for (const [a,b,f] of 
 // ---------- Stelle ----------
 (function stars() {
   const c = $('stars'), dpr = devicePixelRatio || 1;
+  // dimensioni dal riquadro visibile (non innerWidth): una tela più larga dello schermo, ad es. dopo una rotazione
+  // del telefono, allargherebbe la pagina e non si restringerebbe più
   const draw = () => {
-    c.width = innerWidth * dpr; c.height = innerHeight * dpr; c.style.width = innerWidth + 'px'; c.style.height = innerHeight + 'px';
+    const w = document.documentElement.clientWidth, h = document.documentElement.clientHeight;
+    c.width = w * dpr; c.height = h * dpr; c.style.width = '100%'; c.style.height = '100%';
     const g = c.getContext('2d'); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let i = 0; i < 420; i++) {
       const r = rnd() < .92 ? .5 + rnd() * .7 : 1.1 + rnd() * .9;
@@ -1177,10 +1187,26 @@ function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200);
 }
+// copia negli appunti; se il browser non lo permette (alcuni browser interni alle app), mostra il testo già selezionato
+async function copyText(text, msg, label = 'Copia questo testo') {
+  try { await navigator.clipboard.writeText(text); toast(msg); return; } catch (_) {}
+  let box = $('copyBox');
+  if (!box) {
+    box = document.createElement('div'); box.id = 'copyBox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<div class="cbIn"><div class="cbHead"><span></span><button type="button" aria-label="Chiudi">✕</button></div>' +
+      '<textarea readonly rows="4"></textarea><div class="cbNote">Il browser non permette la copia automatica: tieni premuto o usa Ctrl+C.</div></div>';
+    document.body.appendChild(box);
+    const close = () => box.hidden = true;
+    box.querySelector('button').onclick = close;
+    box.addEventListener('click', e => { if (e.target === box) close(); });
+    box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  }
+  box.querySelector('.cbHead span').textContent = label;
+  const ta = box.querySelector('textarea'); ta.value = text; box.hidden = false; ta.focus(); ta.select();
+}
 async function copyLink() {
   writeState(); await new Promise(r => setTimeout(r, 450));
-  try { await navigator.clipboard.writeText(location.href); toast('Link copiato: riapre questo anno, questa area e questi livelli'); }
-  catch (_) { window.prompt('Copia questo link:', location.href); }
+  copyText(location.href, 'Link copiato: riapre questo anno, questa area e questi livelli', 'Copia questo link');
 }
 let liveTimer = null;
 function announce(txt) { clearTimeout(liveTimer); liveTimer = setTimeout(() => { $('live').textContent = txt; }, 700); }
@@ -1356,13 +1382,15 @@ $('results').addEventListener('mousedown', e => {
 $('search').addEventListener('blur', () => setTimeout(closeResults, 150));
 
 // pannelli richiudibili (lo stato resta salvato nel browser) e guida
-function setCollapsed(el, cls, btn, on) {
+function setCollapsed(el, cls, btn, on, save = true) {
   el.classList.toggle(cls, on); btn.setAttribute('aria-expanded', String(!on));
-  try { localStorage.setItem('atlante.' + el.id, on ? '1' : '0'); } catch (_) {}
+  if (save) try { localStorage.setItem('atlante.' + el.id, on ? '1' : '0'); } catch (_) {}
 }
+// sui telefoni, alla prima visita, i pannelli partono chiusi per lasciare vedere la mappa (la scelta di chi li apre resta salvata)
+const NARROW = document.documentElement.clientWidth <= 600;
 for (const [el, cls, btn] of [[$('top'), 'collapsed', $('collTop')], [$('bottom'), 'compact', $('collBottom')]]) {
   let saved = null; try { saved = localStorage.getItem('atlante.' + el.id); } catch (_) {}
-  if (saved === '1') setCollapsed(el, cls, btn, true);
+  if (saved === '1' || (saved === null && NARROW)) setCollapsed(el, cls, btn, true, saved === '1');
   btn.onclick = () => setCollapsed(el, cls, btn, !el.classList.contains(cls));
 }
 function toggleHelp(force) {
@@ -1600,8 +1628,10 @@ map.on('load', async () => {
     const box = [[pt.x - 6, pt.y - 6], [pt.x + 6, pt.y + 6]];
     const wdIds = ['wdb-dot', 'wdc-dot'].filter(id => map.getLayoutProperty(id, 'visibility') !== 'none');
     // i punti resi trasparenti (meno noti, a zoom basso) non si possono cliccare
+    // (le capitali di Stati noti nell'anno mostrato sono sempre visibili, quindi sempre cliccabili)
     const w = map.queryRenderedFeatures(box, { layers: wdIds }).filter(f => {
-      const t = f.properties.tier, z = map.getZoom(); return t === 0 || (t === 1 && z >= 3.2) || z >= 5; });
+      const t = f.properties.tier, z = map.getZoom();
+      return t === 0 || (t === 1 && z >= 3.2) || z >= 5 || (f.source === 'wdc' && CAP.on.get(f.id) === 2); });
     if (w.length) return { kind: 'wd', f: w[0] };
     const ohmIds = OHM_LAYERS.filter(l => l.id.startsWith('ohm-t') && map.getLayoutProperty(l.id, 'visibility') !== 'none').map(l => l.id);
     const o = ohmIds.length ? map.queryRenderedFeatures(box, { layers: ohmIds }) : [];
@@ -1614,8 +1644,15 @@ map.on('load', async () => {
   };
   map.on('click', e => {
     const h = pick(e.point); if (!h) return;
-    new maplibregl.Popup({ maxWidth: '320px', offset: 8 }).setLngLat(e.lngLat)
+    const pop = new maplibregl.Popup({ maxWidth: 'min(320px, calc(100vw - 24px))', offset: 8 }).setLngLat(e.lngLat)
       .setHTML(h.kind === 'ohm' ? ohmPopupHtml(h.f) : h.kind === 'wd' ? wdPopupHtml(h.f) : popupHtml(h.f)).addTo(map);
+    // su schermi stretti la scheda può uscire dal bordo: sposto la mappa quanto basta per vederla intera
+    requestAnimationFrame(() => {
+      const r = pop.getElement().getBoundingClientRect(), W = map.getContainer().clientWidth, H = map.getContainer().clientHeight, m = 8;
+      const dx = r.left < m ? r.left - m : r.right > W - m ? Math.min(r.right - (W - m), r.left - m) : 0;
+      const dy = r.top < m ? r.top - m : r.bottom > H - m ? Math.min(r.bottom - (H - m), r.top - m) : 0;
+      if (dx || dy) map.panBy([dx, dy], { duration: REDUCED ? 0 : 300 });
+    });
   });
   const tip = $('tip');
   map.on('mousemove', e => {

@@ -100,7 +100,7 @@
   }
 
   // ---------- cursore ----------
-  const divX = () => Math.round(innerWidth * CMP.frac);
+  const divX = () => Math.round(map.getContainer().clientWidth * CMP.frac);
   CMP.divX = divX;
   function layout() {
     const x = divX();
@@ -133,6 +133,7 @@
       return { err: "L'elenco dei cambiamenti si può calcolare solo tra il 1816 e il 2019 (dati CShapes, confrontabili tra loro). Fuori da questo periodo le fonti non sono confrontabili: il confronto resta solo visivo." };
     const famA = yA < CS_START ? 'ce' : 'cs', famB = yB < CS_START ? 'ce' : 'cs';
     let box = viewBox();
+    const world = box[2] - box[0] >= 300;   // vista che comprende un polo o tutto il globo: si calcola sul mondo intero
     if (famA === 'ce' || famB === 'ce') {   // prima del 1886 i dati comparabili coprono solo l'Europa
       if (!ceBox) { ceBox = [Infinity, Infinity, -Infinity, -Infinity]; for (const f of DATA.ce.features) { const b = mpBox(asMP(f.geometry)); ceBox = [Math.min(ceBox[0], b[0]), Math.min(ceBox[1], b[1]), Math.max(ceBox[2], b[2]), Math.max(ceBox[3], b[3])]; } }
       box = [Math.max(box[0], ceBox[0]), Math.max(box[1], ceBox[1]), Math.min(box[2], ceBox[2]), Math.min(box[3], ceBox[3])];
@@ -187,13 +188,14 @@
     }).filter(s => s.esito === 'compare' || s.esito === 'scompare' ? Math.max(s.kA, s.kB) >= MIN_KM2 : Math.abs(s.d) >= Math.max(MIN_KM2, 0.003 * Math.max(s.kA, s.kB)))
       .sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     const src = famA === famB ? (famA === 'cs' ? 'CShapes 2.0' : 'CShapes-Europe') : 'CShapes-Europe e CShapes 2.0';
-    return { yA, yB, box, transfers, states, src };
+    const where = !world ? "nell'area inquadrata" : famA === 'ce' || famB === 'ce' ? "in tutta l'area di CShapes-Europe (la vista comprende un polo o tutto il globo)" : "in tutto il mondo (la vista comprende un polo o tutto il globo)";
+    return { yA, yB, box, transfers, states, src, where };
   }
   function renderList(r) {
     if (r.err) { $('cmpList').innerHTML = `<div class="cmpNote">${r.err}</div>`; return; }
     const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-    let h = `<div class="cmpHead">Dal ${fmtYear(r.yA)} al ${fmtYear(r.yB)}<span>nell'area inquadrata · ${r.src}</span></div>`;
-    if (!r.transfers.length && !r.states.length) h += '<div class="cmpNote">Nessun cambiamento di confine nell\'area inquadrata.</div>';
+    let h = `<div class="cmpHead">Dal ${fmtYear(r.yA)} al ${fmtYear(r.yB)}<span>${r.where} · ${r.src}</span></div>`;
+    if (!r.transfers.length && !r.states.length) h += `<div class="cmpNote">Nessun cambiamento di confine ${r.where}.</div>`;
     if (r.transfers.length) {
       h += '<div class="cmpSec">Territori passati di mano</div>';
       h += r.transfers.slice(0, 60).map(t => `<div class="cmpRow"><span>${esc(t.from)} <b>→</b> ${esc(t.to)}</span><span>${nf.format(t.km2)} km²</span></div>`).join('');
@@ -203,7 +205,7 @@
       h += '<div class="cmpSec">Stati cambiati</div>';
       h += r.states.slice(0, 60).map(s => `<div class="cmpRow"><span><i style="background:${s.c}"></i>${esc(s.n)} <em>${s.esito}</em></span><span>${s.d > 0 ? '+' : s.d < 0 ? '−' : ''}${nf.format(Math.abs(s.d))} km²</span></div>`).join('');
     }
-    h += '<div class="cmpNote">Superfici calcolate sui contorni semplificati della mappa, solo nell\'area inquadrata: sono stime, arrotondate. Differenze sotto i 300 km² non sono mostrate.</div>';
+    h += `<div class="cmpNote">Superfici calcolate sui contorni semplificati della mappa, ${r.where.includes('polo') ? r.where : 'solo ' + r.where}: sono stime, arrotondate. Differenze sotto i 300 km² non sono mostrate.${r.where.includes('polo') ? " Per un'area precisa, avvicinati finché il polo esce dalla vista." : ''}</div>`;
     $('cmpList').innerHTML = h;
   }
   CMP.compute = async function () {
@@ -289,7 +291,7 @@
     const h = $('cmpDiv');
     h.addEventListener('pointerdown', e => {
       e.preventDefault(); h.setPointerCapture(e.pointerId);
-      const move = ev => { CMP.frac = Math.min(0.95, Math.max(0.05, ev.clientX / innerWidth)); layout(); };
+      const move = ev => { CMP.frac = Math.min(0.95, Math.max(0.05, ev.clientX / map.getContainer().clientWidth)); layout(); };
       const up = () => { h.removeEventListener('pointermove', move); h.removeEventListener('pointerup', up); };
       h.addEventListener('pointermove', move); h.addEventListener('pointerup', up);
     });

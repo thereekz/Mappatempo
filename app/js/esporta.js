@@ -51,7 +51,7 @@
   }
   // disegna sfondo, stelle, globo e didascalia sulla tela di uscita
   function compose(g, W, H, mapImg) {
-    const k = W / innerWidth;   // unità della didascalia proporzionali alla larghezza
+    const k = W / map.getContainer().clientWidth;   // unità della didascalia proporzionali alla larghezza
     const bg = g.createRadialGradient(W / 2, H * 0.4, 0, W / 2, H * 0.4, Math.max(W, H) * 0.75);
     bg.addColorStop(0, '#0d1a33'); bg.addColorStop(0.55, '#060a14'); bg.addColorStop(1, '#020308');
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
