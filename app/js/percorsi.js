@@ -101,6 +101,7 @@
   }
   T.play = function (tour, i = 0, { fromLink = false } = {}) {
     if (!tour || !tour.s || !tour.s.length) return toast('Il percorso non ha tappe');
+    if (!T.tour) T.prevLayers = layerString();   // all'uscita tornano i livelli scelti prima del percorso
     T.tour = tour; T.fromLink = fromLink;
     closeEditor();
     document.body.classList.add('touring');
@@ -119,6 +120,8 @@
     cancelAnimationFrame(T.yAnim);
     T.tour = null; card().hidden = true; card().innerHTML = '';
     document.body.classList.remove('touring');
+    if (window.CMP && CMP.active) CMP.close();   // il confronto aperto da una tappa si chiude con il percorso
+    if (T.prevLayers) { setLayers(T.prevLayers); T.prevLayers = null; }
     setHash(p => { p.delete('percorso'); p.delete('tappa'); });
   };
 
@@ -241,12 +244,27 @@
       if (e.key === 'PageUp') { e.preventDefault(); T.go(T.i - 1); }
     });
   };
+  // un link può essere stato modificato a mano o troncato: tengo solo tappe con valori validi
+  function clean(t) {
+    const num = (v, lo, hi) => { v = +v; return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null; };
+    const txt = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
+    const s = (Array.isArray(t && t.s) ? t.s : []).slice(0, 60).map(x => {
+      if (!x || !Array.isArray(x.c)) return null;
+      const y = num(x.y, -123000, MAX_YEAR), lon = num(x.c[0], -180, 180), lat = num(x.c[1], -85, 85), z = num(x.z, 0, 9);
+      if (y === null || lon === null || lat === null || z === null) return null;
+      const o = { y, c: [lon, lat], z, l: txt(x.l, 8) || 'b', h: txt(x.h, 90), x: txt(x.x, 1200) };
+      const br = num(x.br, -180, 180), p = num(x.p, 0, 85), b = num(x.b, -123000, MAX_YEAR);
+      if (br) o.br = br; if (p) o.p = p; if (x.b !== undefined && b !== null) o.b = b;
+      return o;
+    }).filter(Boolean);
+    return { v: 1, t: txt(t && t.t, 90), s };
+  }
   // dopo il caricamento dei dati: un percorso nel link parte da solo
   T.boot = async function () {
     const p = hashParams(), code = p.get('percorso');
     if (!code) return;
     try {
-      const tour = await decode(code);
+      const tour = clean(await decode(code));
       T.play(tour, (parseInt(p.get('tappa'), 10) || 1) - 1, { fromLink: true });
     } catch (err) { toast('Il link del percorso non è valido o è incompleto'); }
   };

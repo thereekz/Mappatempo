@@ -525,6 +525,8 @@ const PALETTE = ['#d9a86c','#93b67f','#d88c76','#86a6cf','#bf93bc','#dcc777','#7
 
 // ---------- Utilità ----------
 const $ = id => document.getElementById(id);
+// testo proveniente dai dati (OpenHistoricalMap, Wikidata, ricerche): reso innocuo prima di inserirlo nella pagina
+const escH = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 function fmtYear(y) {
   y = Math.floor(y);
   if (y < 0) return `${(-y).toLocaleString('it-IT')} a.C.`;
@@ -717,11 +719,11 @@ function ohmPopupHtml(f) {
   const name = p.name_it || p.name_en || p.name;
   const rows = [];
   const row = (k, v) => rows.push(`<div class="pp-row"><span class="pp-k">${k}</span><span>${v}</span></div>`);
-  if (p.name && p.name !== name) row('Nome originale', p.name);
-  row('Tipo', `${OHM_LEVEL_TXT[p.admin_level] || 'livello ' + p.admin_level}${p.border_type ? ' · ' + p.border_type : ''}`);
-  row('Validità', `${fmtDate(p.start_date) || '?'} → ${p.end_date ? fmtDate(p.end_date) : 'oggi'}`);
-  const url = `https://www.openhistoricalmap.org/${p.osm_id < 0 ? 'relation' : 'way'}/${Math.abs(p.osm_id)}`;
-  return `<div class="pp-head"><span class="pp-sw" style="background:${OHM_GROUPS[g].color}"></span><span class="pp-name">${name}</span></div>${rows.join('')}` +
+  if (p.name && p.name !== name) row('Nome originale', escH(p.name));
+  row('Tipo', escH(`${OHM_LEVEL_TXT[p.admin_level] || 'livello ' + p.admin_level}${p.border_type ? ' · ' + p.border_type : ''}`));
+  row('Validità', escH(`${fmtDate(p.start_date) || '?'} → ${p.end_date ? fmtDate(p.end_date) : 'oggi'}`));
+  const url = `https://www.openhistoricalmap.org/${p.osm_id < 0 ? 'relation' : 'way'}/${Math.abs(parseInt(p.osm_id, 10)) || ''}`;
+  return `<div class="pp-head"><span class="pp-sw" style="background:${OHM_GROUPS[g].color}"></span><span class="pp-name">${escH(name)}</span></div>${rows.join('')}` +
     `<div class="pp-src">Fonte: <a href="${url}" target="_blank" rel="noopener">scheda su OpenHistoricalMap</a><br><span class="pp-k">le fonti usate dai contributori sono indicate lì</span></div>`;
 }
 
@@ -821,15 +823,15 @@ function wdPopupHtml(f) {
   const row = (k, v) => rows.push(`<div class="pp-row"><span class="pp-k">${k}</span><span>${v}</span></div>`);
   const isB = f.source === 'wdb';
   if (isB) {
-    row('Tipo', p.t);
+    row('Tipo', escH(p.t));
     row('Data', wdDateTxt(p.y, p.pr, p.d));
-    if (p.w) row('Conflitto', p.w);
+    if (p.w) row('Conflitto', escH(p.w));
   } else if (p.s !== undefined) {
     row(p.sk === 'a' ? 'Prima attestazione' : 'Fondazione', wdDateTxt(p.s, p.sp));
     if (p.e !== undefined) row('Fine', wdDateTxt(p.e - 1, p.ep));
   } else row('Fondazione', '<span class="pp-k">non indicata in Wikidata: la città è mostrata solo per il presente</span>');
-  return `<div class="pp-head"><span class="pp-sw" style="background:${isB ? '#ff6b5a' : '#ffe7b0'};border-radius:50%"></span><span class="pp-name">${p.n}</span></div>${rows.join('')}` +
-    `<div class="pp-src">Fonte: <a href="https://www.wikidata.org/wiki/${p.id}" target="_blank" rel="noopener">Wikidata ${p.id}</a><br><span class="pp-k">i riferimenti di ogni dato sono indicati nella scheda</span></div>`;
+  return `<div class="pp-head"><span class="pp-sw" style="background:${isB ? '#ff6b5a' : '#ffe7b0'};border-radius:50%"></span><span class="pp-name">${escH(p.n)}</span></div>${rows.join('')}` +
+    `<div class="pp-src">Fonte: <a href="https://www.wikidata.org/wiki/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Wikidata ${escH(p.id)}</a><br><span class="pp-k">i riferimenti di ogni dato sono indicati nella scheda</span></div>`;
 }
 // città e battaglie nella ricerca per nome
 let wdIndex = [];
@@ -859,7 +861,7 @@ function loadHb(snap, eu = false) {
         .map(f => eu ? { ...f, geometry: dropSlivers(f.geometry) } : f).filter(f => f.geometry).map(f => {
         const p = f.properties;
         return { type: 'Feature', geometry: f.geometry, properties: {
-          n: p.NAME, sub: p.SUBJECTO || '', part: p.PARTOF || '', p: p.BORDERPRECISION || 1,
+          n: astralFix(p.NAME), sub: p.SUBJECTO || '', part: p.PARTOF || '', p: p.BORDERPRECISION || 1,
           c: colorFor(p.SUBJECTO || p.NAME), snap, src: 'hb' } };
       });
       if (!eu) hbLoaded.set(snap, fc);
@@ -871,6 +873,13 @@ function loadHb(snap, eu = false) {
     }).catch(e => { hbCache.delete(key); throw e; }));
   }
   return hbCache.get(key);
+}
+// alcuni nomi sono scritti in alfabeti che il carattere della mappa non ha (es. osage nel 1492):
+// uso il nome tra parentesi, se c'è, altrimenti tolgo quei caratteri
+function astralFix(n) {
+  if (!/[\u{10000}-\u{10FFFF}]/u.test(n)) return n;
+  const m = n.match(/\(([^()]+)\)\s*$/);
+  return m ? m[1] : n.replace(/[\u{10000}-\u{10FFFF}]/gu, '').replace(/\s+/g, ' ').trim() || n;
 }
 // Ritagliando l'Europa dalle istantanee antiche restano frammenti lungo le coste (le coste delle due fonti non coincidono):
 // tolgo le parti sotto i 3000 km² che cadono nell'area europea
@@ -1086,10 +1095,10 @@ function renderResults(list, q, opts = {}) {
   results = list; selIdx = 0;
   const box = $('results');
   let html = list.map((r, i) => `<div class="res${i === 0 ? ' sel' : ''}" role="option" data-i="${i}">
-      <span class="d" style="background:${SRC_COLOR[r.src] || '#7fe0ff'}"></span><span class="n">${r.n}</span>
-      <span class="m">${r.span || spanTxt(r.s, r.e)} · ${SRC_NAME[r.src]}</span></div>`).join('');
+      <span class="d" style="background:${SRC_COLOR[r.src] || '#7fe0ff'}"></span><span class="n">${escH(r.n)}</span>
+      <span class="m">${escH(r.span || spanTxt(r.s, r.e))} · ${SRC_NAME[r.src]}</span></div>`).join('');
   if (!list.length) html = `<div class="res empty">${opts.loading ? 'Cerco in OpenHistoricalMap…' : 'Nessun risultato tra i dati caricati'}</div>`;
-  if (!opts.remote && q.length >= 3) html += `<div class="res more" data-more="1">Cerca «${q}» in OpenHistoricalMap ↵</div>`;
+  if (!opts.remote && q.length >= 3) html += `<div class="res more" data-more="1">Cerca «${escH(q)}» in OpenHistoricalMap ↵</div>`;
   box.innerHTML = html; box.classList.add('open'); $('search').setAttribute('aria-expanded', 'true');
 }
 function closeResults() { $('results').classList.remove('open'); $('search').setAttribute('aria-expanded', 'false'); }
@@ -1131,7 +1140,7 @@ async function ohmSearch(q) {
     });
     renderResults(list, q, { remote: true });
     if (!list.length) $('results').innerHTML = '<div class="res empty">Nessun risultato in OpenHistoricalMap</div>';
-  } catch (err) { if (err.name !== 'AbortError') $('results').innerHTML = `<div class="res empty">Ricerca non riuscita (${err.message})</div>`; }
+  } catch (err) { if (err.name !== 'AbortError') $('results').innerHTML = `<div class="res empty">Ricerca non riuscita (${escH(err.message)})</div>`; }
 }
 function chooseResult(r) {
   closeResults(); $('search').value = r.n; $('search').blur(); stopAnim();
@@ -1342,30 +1351,30 @@ function popupHtml(f) {
   const row = (k, v) => rows.push(`<div class="pp-row"><span class="pp-k">${k}</span><span>${v}</span></div>`);
   const prec = `<span class="prec prec${p.p}">${PREC_TXT[p.p] || '?'}</span>`;
   if (p.src === 'hb') {
-    if (p.sub && p.sub !== p.n) row('Controllo', p.sub);
-    if (p.part && p.part !== p.n) row('Parte di', p.part);
+    if (p.sub && p.sub !== p.n) row('Controllo', escH(p.sub));
+    if (p.part && p.part !== p.n) row('Parte di', escH(p.part));
     row('Istantanea', `${fmtYear(p.snap)} <span class="pp-k">(mostrata fino al ${fmtYear(hbNext(p.snap) - 1)})</span>`);
     row('Precisione', prec);
     row('Fonte', '<a href="https://github.com/aourednik/historical-basemaps" target="_blank" rel="noopener">historical-basemaps</a><br><span class="pp-k">fonte del singolo confine non indicata</span>');
   } else if (p.src === 'cse') {
     row('Validità', p.y0 === p.y1 ? `anno ${p.y0}` : `${p.y0} → ${p.y1}`);
-    row('Status', p.st);
-    if (p.n0) row('Nome nel dataset', `${p.n0} <span class="pp-k">(nome convenzionale dello Stato successore)</span>`);
-    if (p.cap) row('Capitale', p.cap);
+    row('Status', escH(p.st));
+    if (p.n0) row('Nome nel dataset', `${escH(p.n0)} <span class="pp-k">(nome convenzionale dello Stato successore)</span>`);
+    if (p.cap) row('Capitale', escH(p.cap));
     row('Precisione', prec + ' <span class="pp-k">(risoluzione annuale)</span>');
     row('Fonte', '<a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">CShapes-Europe</a><br><span class="pp-k">ETH Zurigo · CC BY-NC-SA 4.0</span>');
   } else if (p.src === 'cshapes') {
     row('Validità', `${fmtDate(p.sd)} → ${fmtDate(p.ed)}`);
-    if (p.n0) row('Nome nel dataset', `${p.n0} <span class="pp-k">(nome composto usato da CShapes per tutto il periodo)</span>`);
-    if (p.cap) row('Capitale', p.cap);
+    if (p.n0) row('Nome nel dataset', `${escH(p.n0)} <span class="pp-k">(nome composto usato da CShapes per tutto il periodo)</span>`);
+    if (p.cap) row('Capitale', escH(p.cap));
     row('Precisione', prec);
     row('Fonte', '<a href="https://icr.ethz.ch/data/cshapes/" target="_blank" rel="noopener">CShapes 2.0</a><br><span class="pp-k">Schvitz et al. 2022</span>');
   } else {
-    if (p.sov && p.sov !== p.n) row('Sovranità', p.sov);
+    if (p.sov && p.sov !== p.n) row('Sovranità', escH(p.sov));
     row('Precisione', prec);
     row('Fonte', '<a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth</a><br><span class="pp-k">confini de facto</span>');
   }
-  return `<div class="pp-head"><span class="pp-sw" style="background:${p.c}"></span><span class="pp-name">${p.n}</span></div>${rows.join('')}`;
+  return `<div class="pp-head"><span class="pp-sw" style="background:${escH(p.c)}"></span><span class="pp-name">${escH(p.n)}</span></div>${rows.join('')}`;
 }
 
 // ---------- Avvio ----------
@@ -1419,8 +1428,8 @@ map.on('load', async () => {
     if (!h) { map.getCanvas().style.cursor = ''; tip.style.display = 'none'; clearHover(); return; }
     map.getCanvas().style.cursor = 'pointer';
     const p = h.f.properties;
-    tip.innerHTML = h.kind === 'ohm' ? `${p.name_it || p.name_en || p.name}<small>OHM · ${OHM_LEVEL_TXT[p.admin_level] || ''}</small>`
-      : h.kind === 'wd' ? `${p.n}<small>${h.f.source === 'wdb' ? p.t + ' · ' + wdDateTxt(p.y, p.pr, p.d).replace(/<[^>]+>/g, '') : 'città'}</small>` : p.n;
+    tip.innerHTML = h.kind === 'ohm' ? `${escH(p.name_it || p.name_en || p.name)}<small>OHM · ${OHM_LEVEL_TXT[p.admin_level] || ''}</small>`
+      : h.kind === 'wd' ? `${escH(p.n)}<small>${h.f.source === 'wdb' ? escH(p.t + ' · ' + wdDateTxt(p.y, p.pr, p.d).replace(/<[^>]+>/g, '')) : 'città'}</small>` : escH(p.n);
     tip.style.left = e.point.x + 'px'; tip.style.top = e.point.y + 'px'; tip.style.display = 'block';
     if (h.kind === 'base') {
       if (!(hovered && hovered.id === h.f.id && hovered.source === h.f.source)) {
