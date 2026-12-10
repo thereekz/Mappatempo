@@ -3,3 +3,6 @@ raw/
 # impostazioni locali
 .claude/
 sito-netlify/
+# cartella creata da Cloudflare durante la pubblicazione (wrangler.jsonc)
+public/
+.wrangler/

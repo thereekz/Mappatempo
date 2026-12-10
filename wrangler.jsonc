@@ -1,0 +1,14 @@
+// Pubblicazione su Cloudflare (Workers con soli file statici, nessun codice lato server).
+// A ogni push su main Cloudflare esegue "npx wrangler deploy", che prima lancia build.command:
+// copia in public/ solo i file del sito (pagina iniziale, app/, licenze) e poi pubblica quella cartella.
+// La cartella public/ si crea solo sul server di Cloudflare ed è esclusa da git (.gitignore).
+{
+  "name": "mappatempo",
+  "compatibility_date": "2025-09-01",
+  "build": {
+    "command": "rm -rf public && mkdir public && cp -r index.html app LICENZE.md public/"
+  },
+  "assets": {
+    "directory": "./public"
+  }
+}
