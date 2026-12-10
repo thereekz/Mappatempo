@@ -417,7 +417,7 @@
     <label><input type="checkbox" id="lyOhm6" checked><span class="sw" style="border-color:#f59ad2;border-top-style:dashed"></span>Province · OHM</label>
     <label><input type="checkbox" id="lyCity" checked><span class="sw dotSw" style="background:#ffe7b0"></span>Città · Wikidata</label>
     <label><input type="checkbox" id="lyBattle" checked><span class="sw dotSw" style="background:#ff6b5a"></span>Battaglie · Wikidata</label>
-    <div class="note">Regioni visibili da zoom 3, province da zoom 6. Copertura OHM variabile. Città solo con data di fondazione documentata; battaglie degli ultimi anni prima della data mostrata.</div>
+    <div class="note">Regioni visibili da zoom 3, province da zoom 6. Copertura OHM variabile. Città dalla prima data documentata (fondazione, attestazione o periodo da capitale); capitali dell'anno evidenziate; battaglie degli ultimi anni prima della data mostrata.</div>
   </div>
   <button id="infoBtn">Fonti, limiti e licenze</button>
   </div>
@@ -484,7 +484,7 @@
   <p>Progetto collaborativo con confini datati al giorno, anche interni (regioni, province), per qualsiasi epoca. Copertura a macchia di leopardo: molto dettagliata in alcune aree ed epoche, assente in altre. Cliccando un nome si apre la scheda dell'oggetto su OHM, dove sono indicate le fonti usate dai contributori.<br>
   <a href="https://www.openhistoricalmap.org/" target="_blank" rel="noopener">openhistoricalmap.org</a> · CC0 (pubblico dominio)</p>
   <h3><span class="dot" style="background:#ff6b5a"></span>Città e battaglie · Wikidata</h3>
-  <p><b>Città</b>: le più note (almeno 25 voci di Wikipedia), mostrate dall'anno di fondazione o di prima attestazione fino all'eventuale scomparsa. Quelle per cui Wikidata non indica una data (anche città importanti, come Firenze) compaiono <b>solo nel presente</b>. Il nome è quello attuale in italiano, non quello storico. Wikidata a volte divide una città in più schede per epoca (es. Bisanzio, Costantinopoli, Istanbul).<br>
+  <p><b>Città</b>: quelle con almeno 25 voci di Wikipedia classificate come città, più quelle (con almeno 25 voci) che sono state capitale di uno Stato in un periodo datato. Ogni città compare dalla data più antica documentata tra fondazione, prima attestazione e primo periodo da capitale (anche di una regione o provincia): in quest'ultimo caso è una data minima, la città può essere più antica. Le <b>capitali dell'anno mostrato</b> hanno il bordo più spesso; quelle di Stati più noti (almeno 40 voci di Wikipedia) anche un punto più grande, visibile da lontano. Quando uno Stato ha avuto più capitali e Wikidata non indica le date, quella città non risulta capitale (es. Istanbul per l'Impero ottomano). Le città per cui Wikidata non indica alcuna data compaiono <b>solo nel presente</b>. Il nome è quello attuale in italiano, non quello storico. Wikidata a volte divide una città in più schede per epoca (es. Bisanzio, Costantinopoli, Istanbul).<br>
   <b>Battaglie</b>, assedi e battaglie navali con data e luogo: restano visibili per alcuni anni dopo la data (5 dal 1800, fino a 60 nell'antichità) e intanto sbiadiscono. Il bordo chiaro indica una data imprecisa (decennio, secolo). Le meno note compaiono avvicinandosi.<br>
   Ogni punto rimanda alla sua scheda Wikidata, dove sono i riferimenti dei singoli dati. La qualità varia da voce a voce.<br>
   <a href="https://www.wikidata.org/" target="_blank" rel="noopener">wikidata.org</a> · CC0 (pubblico dominio)</p>
@@ -846,17 +846,39 @@ function wdPrepare(kind, fc) {
     // tre livelli di importanza (numero di voci Wikipedia) per scegliere da che zoom mostrare il punto
     p.tier = kind === 'city' ? (p.sl >= 150 ? 0 : p.sl >= 70 ? 1 : 2) : (p.sl >= 25 ? 0 : p.sl >= 8 ? 1 : 2);
   }
+  // città: i periodi da capitale restano qui (le proprietà annidate non arrivano intatte agli eventi della mappa)
+  if (kind === 'city') {
+    CAP.props = fc.features.map(f => f.properties);
+    CAP.per = []; const t = [];
+    fc.features.forEach((f, i) => { for (const [a, b, , sl] of f.properties.cp || []) { CAP.per.push([a, b, i, sl >= CAP_MAJOR ? 2 : 1]); t.push(a, b); } });
+    CAP.t = t.sort((a, b) => a - b); CAP.key = null; CAP.on = new Map();
+  }
   return fc;
+}
+// capitali di Stati nell'anno mostrato (stato "cap" delle feature): 2 se lo Stato ha almeno CAP_MAJOR voci Wikipedia, altrimenti 1
+const CAP_MAJOR = 40;
+const CAP = { props: [], per: [], t: [], key: null, on: new Map() };
+function renderCaps(y) {
+  const k = countLE(CAP.t, y); if (k === CAP.key) return; CAP.key = k;
+  const now = new Map(); for (const [a, b, i, lv] of CAP.per) if (a <= y && y < b && !(now.get(i) >= lv)) now.set(i, lv);
+  for (const i of CAP.on.keys()) if (!now.has(i)) map.setFeatureState({ source: 'wdc', id: i }, { cap: 0 });
+  for (const [i, lv] of now) if (CAP.on.get(i) !== lv) map.setFeatureState({ source: 'wdc', id: i }, { cap: lv });
+  CAP.on = now;
 }
 function addWd() {
   map.addSource('wdc', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, generateId: true,
     attribution: 'Città e battaglie: <a href="https://www.wikidata.org/">Wikidata</a> (CC0)' });
   map.addSource('wdb', { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, generateId: true });
   // opacità 1 per i punti abbastanza importanti per lo zoom attuale, 0 per gli altri
-  const tierOp = ['step', ['zoom'], ['case', ['==', ['get', 'tier'], 0], 1, 0], 3.2, ['case', ['<=', ['get', 'tier'], 1], 1, 0], 5, 1];
+  // capitale nell'anno mostrato (stato "cap"): 2 = di uno Stato noto (sempre visibile, punto grande), 1 = di uno Stato minore (solo bordo più spesso)
+  const cap = ['number', ['feature-state', 'cap'], 0], major = ['==', cap, 2];
+  const effTier = ['get', 'tier'];
+  const tierOp = ['step', ['zoom'], ['case', major, 1, ['<=', effTier, 0], 1, 0], 3.2, ['case', major, 1, ['<=', effTier, 1], 1, 0], 5, 1];
   map.addLayer({ id: 'wdc-dot', type: 'circle', source: 'wdc', paint: {
-    'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['-', 3.2, ['*', ['get', 'tier'], 0.6]], 7, ['-', 5.5, ['*', ['get', 'tier'], 0.8]]],
-    'circle-color': ['case', ['has', 's'], '#ffe7b0', '#bfb6a3'], 'circle-stroke-color': '#0b1220', 'circle-stroke-width': 1.2,
+    'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, ['case', major, 4.4, ['-', 3.2, ['*', effTier, 0.6]]],
+      7, ['case', major, 7.5, ['-', 5.5, ['*', effTier, 0.8]]]],
+    'circle-color': ['case', ['has', 's'], '#ffe7b0', '#bfb6a3'], 'circle-stroke-color': '#0b1220',
+    'circle-stroke-width': ['case', ['>', cap, 0], 2.2, 1.2],
     'circle-opacity': tierOp, 'circle-stroke-opacity': tierOp } });
   map.addLayer({ id: 'wdc-lbl', type: 'symbol', source: 'wdc', minzoom: 2.6, layout: {
     'text-field': ['get', 'n'], 'text-font': ['Noto Sans Regular'], 'text-size': ['interpolate', ['linear'], ['zoom'], 3, 10.5, 8, 13.5],
@@ -897,6 +919,7 @@ function battleT(w) {   // soglie per una data finestra di anni: inizio della ba
 }
 function renderWd(y) {
   const key = Math.floor(y * 4); if (key === wdKey) return; wdKey = key;
+  if (CAP.per.length) renderCaps(y);
   // città: dalla fondazione (o prima attestazione) allo scioglimento; senza data documentata solo nel presente
   const ck = (WD_T.city ? countLE(WD_T.city, y) : key) + (y >= NE_START ? 'n' : '');
   if (ck !== wdCityKey) {
@@ -945,9 +968,20 @@ function wdPopupHtml(f) {
     row('Data', wdDateTxt(p.y, p.pr, p.d));
     if (p.w) row('Conflitto', escH(p.w));
   } else if (p.s !== undefined) {
-    row(p.sk === 'a' ? 'Prima attestazione' : 'Fondazione', wdDateTxt(p.s, p.sp));
+    if (p.sk === 'c') row('Attestata almeno dal', wdDateTxt(p.s, p.sp) + ` <span class="pp-k">(già capitale di ${escH(p.sb || '?')}; la fondazione può essere anteriore)</span>`);
+    else row(p.sk === 'a' ? 'Prima attestazione' : 'Fondazione', wdDateTxt(p.s, p.sp));
     if (p.e !== undefined) row('Fine', wdDateTxt(p.e - 1, p.ep));
   } else row('Fondazione', '<span class="pp-k">non indicata in Wikidata: la città è mostrata solo per il presente</span>');
+  // periodi da capitale di uno Stato (dati originali: quelli degli eventi della mappa hanno gli array convertiti in testo)
+  const cp = !isB && (CAP.props[f.id] || {}).id === p.id ? CAP.props[f.id].cp : null;
+  if (cp) {
+    // 2020–oggi = capitale attuale senza data d'inizio in Wikidata (vedi tools/build.html)
+    const per = ([a, b, n]) => `${escH(n)} <span class="pp-k">(${a === NE_START && b >= 9999 ? 'oggi; da quando non è indicato' : `${fmtYear(a)} – ${b >= 9999 ? 'oggi' : fmtYear(b - 1)}`})</span>`;
+    const now = cp.filter(([a, b]) => a <= year && year < b);
+    if (now.length) row('Capitale di', now.map(per).join('<br>'));
+    const other = cp.filter(c => !now.includes(c));
+    if (other.length) row(now.length ? 'Anche capitale di' : 'Capitale di', other.slice(0, 6).map(per).join('<br>') + (other.length > 6 ? `<br><span class="pp-k">… e altri ${other.length - 6} periodi</span>` : ''));
+  }
   return `<div class="pp-head"><span class="pp-sw" style="background:${isB ? '#ff6b5a' : '#ffe7b0'};border-radius:50%"></span><span class="pp-name">${escH(p.n)}</span></div>${rows.join('')}` +
     `<div class="pp-src">Fonte: <a href="https://www.wikidata.org/wiki/${encodeURIComponent(p.id)}" target="_blank" rel="noopener">Wikidata ${escH(p.id)}</a><br><span class="pp-k">i riferimenti di ogni dato sono indicati nella scheda</span></div>`;
 }

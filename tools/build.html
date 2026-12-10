@@ -99,8 +99,9 @@ async function sparql(q, post = false) {
   for (let tent = 1; tent <= 3; tent++) {
     const r = post ? await fetch(WDQS, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/sparql-results+json' }, body: 'query=' + encodeURIComponent(q) })
                    : await fetch(WDQS + '?format=json&query=' + encodeURIComponent(q));
-    if (r.ok) return (await r.json()).results.bindings;
-    log(`  WDQS ${r.status}, nuovo tentativo ${tent}...`); await new Promise(res => setTimeout(res, 5000 * tent));
+    if (r.ok) { try { return JSON.parse(await r.text()).results.bindings; } catch (e) { log('  risposta incompleta (' + e.message.slice(0, 60) + ')'); } }
+    else log(`  WDQS ${r.status}`);
+    log(`  nuovo tentativo ${tent}...`); await new Promise(res => setTimeout(res, 5000 * tent));
   }
   throw new Error('WDQS non risponde');
 }
@@ -159,7 +160,7 @@ async function buildWikidata() {
   await buildCities();
 }
 async function buildCities() {
-  // Città rilevanti (≥ 25 voci Wikipedia) con fondazione (P571) o prima attestazione (P1249) e scioglimento (P576)
+  // Città rilevanti (≥ 25 voci Wikipedia) con fondazione (P571) o prima attestazione (P1249) e scioglimento (P576); più le capitali (vedi sotto)
   log('query città...');
   const crow = await sparql(`SELECT ?x ?c ?t ?prec ?rank ?w ?wprec ?d ?dprec ?sl WHERE {
     VALUES ?type { wd:Q515 wd:Q1549591 wd:Q1637706 wd:Q5119 wd:Q15661340 wd:Q148837 wd:Q200250 }
@@ -169,17 +170,123 @@ async function buildCities() {
     OPTIONAL { ?x p:P576/psv:P576 ?dv. ?dv wikibase:timeValue ?d; wikibase:timePrecision ?dprec. } }`);
   const cBy = new Map(); for (const r of crow) { const id = qid(r.x.value); if (!cBy.has(id)) cBy.set(id, []); cBy.get(id).push(r); }
   log('città distinte:', cBy.size);
-  const clab = await labels(new Set(cBy.keys()));
+
+  // Capitali (P36) con periodo datato: qualificatori inizio/fine (P580/P582), altrimenti durata dell'entità (P571/P576).
+  // Stati (o Stati storici): la città entra nella mappa e risulta capitale in quegli anni.
+  // Qualsiasi entità (anche regioni, province): serve solo come data minima di esistenza per le città già incluse.
+  // (per qualsiasi entità basta l'inizio: senza le date di fine la risposta resta abbastanza piccola da arrivare intera)
+  // (per gli Stati la query è divisa: prima l'elenco degli Stati con capitale, poi le capitali a gruppi, per restare sotto il limite di 60 s)
+  const CAPQ = (states) => `SELECT DISTINCT ?c ?s ?st ?a ?ap ${states ? '?b ?bp' : ''} ?sa ?sap ${states ? '?sb ?sbp' : ''} ?ended WHERE {
+    ${states ? `VALUES ?s { ${states.map(q => 'wd:' + q).join(' ')} }` : ''}
+    ?s p:P36 ?st. ?st ps:P36 ?c. ?c wdt:P625 []; wikibase:sitelinks ?sl. FILTER(?sl >= 25)
+    BIND(EXISTS { ?s wdt:P576 [] } AS ?ended)
+    OPTIONAL { ?st pqv:P580 [ wikibase:timeValue ?a; wikibase:timePrecision ?ap ] }
+    OPTIONAL { ?s p:P571/psv:P571 [ wikibase:timeValue ?sa; wikibase:timePrecision ?sap ] }
+    ${states ? `OPTIONAL { ?st pqv:P582 [ wikibase:timeValue ?b; wikibase:timePrecision ?bp ] }
+    OPTIONAL { ?s p:P576/psv:P576 [ wikibase:timeValue ?sb; wikibase:timePrecision ?sbp ] }` : 'FILTER(BOUND(?a) || BOUND(?sa))'} }`;
+  // anno della mappa da un valore data (null per valori "sconosciuto"); intervallo [inizio, fine) secondo la precisione
+  const yOf = v => { const m = v && v.match(/^([+-]?\d+)-\d\d-\d\d/); if (!m) return null; const a = parseInt(m[1], 10); return a <= 0 ? a - 1 : a; };
+  function rng(y, pr) {
+    if (pr >= 9) return [y, y + 1];
+    if (pr === 8) { const s = Math.floor(y / 10) * 10; return [s, s + 10]; }
+    const span = pr === 7 ? 100 : 1000, s = y > 0 ? Math.floor((y - 1) / span) * span + 1 : -Math.ceil(-y / span) * span;
+    return [s, s + span];
+  }
+  // periodi per dichiarazione: [città, entità, inizio, fine esclusiva (9999 = ancora capitale), precisione dell'inizio, solo presente]
+  // Senza data di inizio della capitale (P580) si usa la fondazione dell'entità solo se l'entità è terminata (P576)
+  // e ha avuto una sola capitale: per gli Stati esistenti la fondazione può essere quella di un regno antico
+  // (es. Bulgaria 681), quindi la città risulta capitale solo nel presente (se keepPresent).
+  function capPeriods(rows, keepPresent) {
+    const bySt = new Map(), nCap = new Map();
+    for (const r of rows) { const k = r.st.value; if (!bySt.has(k)) bySt.set(k, []); bySt.get(k).push(r); }
+    for (const rs of bySt.values()) { const s = rs[0].s.value; nCap.set(s, (nCap.get(s) || 0) + 1); }
+    const out = [];
+    for (const rs of bySt.values()) {
+      // l'inizio dell'entità vale come inizio del periodo da capitale solo se l'entità ha avuto una sola capitale
+      // (la fine dell'entità resta un limite valido per qualsiasi capitale)
+      const only = nCap.get(rs[0].s.value) === 1, ended = rs[0].ended && rs[0].ended.value === 'true';
+      let s = null, sp = 9, e = null, open = false;
+      for (const r of rs) {
+        if (!only || !ended) { r.sa = r.sap = undefined; }
+        const [sv, sprv] = r.a ? [r.a, r.ap] : r.sa ? [r.sa, r.sap] : [null, null];
+        const ys = sv ? yOf(sv.value) : null;
+        if (ys !== null) { const [a0] = rng(ys, +sprv.value); if (s === null || a0 < s) { s = a0; sp = +sprv.value; } }
+        const [ev, eprv] = r.b ? [r.b, r.bp] : r.sb ? [r.sb, r.sbp] : [null, null];
+        const ye = ev ? yOf(ev.value) : null;
+        if (ye === null) open = true; else { const b1 = rng(ye, +eprv.value)[1]; if (e === null || b1 > e) e = b1; }
+      }
+      const end = open ? 9999 : e;
+      if (s === null) {                                // senza inizio documentato
+        if (keepPresent && !ended && end === 9999) out.push([qid(rs[0].c.value), qid(rs[0].s.value), 2020, 9999, 9, true]);
+        continue;
+      }
+      if (end <= s) continue;
+      out.push([qid(rs[0].c.value), qid(rs[0].s.value), s, end, sp, false]);
+    }
+    return out;
+  }
+  log('query Stati con capitale...');
+  const tys = (await sparql(`SELECT DISTINCT ?ty WHERE { VALUES ?top { wd:Q7275 wd:Q3024240 wd:Q6256 wd:Q1250464 wd:Q1307214 } ?ty wdt:P279* ?top. }`)).map(r => qid(r.ty.value));
+  // suddivisioni di uno Stato federale (cantoni svizzeri, Länder, nazioni costitutive del Regno Unito…): non sono Stati indipendenti
+  const fedTy = new Set((await sparql(`SELECT DISTINCT ?ty WHERE { VALUES ?top { wd:Q107390 wd:Q3336843 } ?ty wdt:P279* ?top. }`)).map(r => qid(r.ty.value)));
+  const stTypes = new Map();
+  for (let i = 0; i < tys.length; i += 150) for (const r of await sparql(`SELECT DISTINCT ?s ?ty WHERE { VALUES ?ty { ${tys.slice(i, i + 150).map(q => 'wd:' + q).join(' ')} } ?s wdt:P31 ?ty; wdt:P36 []. }`, true)) {
+    const s = qid(r.s.value); if (!stTypes.has(s)) stTypes.set(s, new Set()); stTypes.get(s).add(qid(r.ty.value));
+  }
+  // escluse le entità che sono solo suddivisioni federali (restano quelle classificate anche come Stato storico, paese, ecc.)
+  const stIds = [...stTypes].filter(([, t]) => [...t].some(x => !fedTy.has(x))).map(([s]) => s);
+  log('tipi federali:', fedTy.size, '· escluse:', stTypes.size - stIds.length);
+  log('Stati:', stIds.length, '· query capitali di Stati...');
+  const stRows = [];
+  for (let i = 0; i < stIds.length; i += 800) stRows.push(...await sparql(CAPQ(stIds.slice(i, i + 800)), true));
+  const stP = capPeriods(stRows, true);
+  log('query capitali di qualsiasi entità...');
+  const anyP = capPeriods(await sparql(CAPQ(null)));
+  log(`periodi: Stati ${stP.length}, qualsiasi entità ${anyP.length}`);
+  // città capitali di Stati non ancora presenti: stesse informazioni della query principale
+  const newIds = [...new Set(stP.map(p => p[0]))].filter(id => !cBy.has(id));
+  log('nuove città (capitali di Stati):', newIds.length);
+  for (let i = 0; i < newIds.length; i += 500) {
+    const rows = await sparql(`SELECT ?x ?c ?t ?prec ?rank ?w ?wprec ?d ?dprec ?sl WHERE {
+      VALUES ?x { ${newIds.slice(i, i + 500).map(q => 'wd:' + q).join(' ')} }
+      ?x wdt:P625 ?c; wikibase:sitelinks ?sl.
+      OPTIONAL { ?x p:P571 ?st. ?st wikibase:rank ?rank; psv:P571 ?tv. ?tv wikibase:timeValue ?t; wikibase:timePrecision ?prec. FILTER(?rank != wikibase:DeprecatedRank) }
+      OPTIONAL { ?x p:P1249/psv:P1249 ?wv. ?wv wikibase:timeValue ?w; wikibase:timePrecision ?wprec. }
+      OPTIONAL { ?x p:P576/psv:P576 ?dv. ?dv wikibase:timeValue ?d; wikibase:timePrecision ?dprec. } }`, true);
+    for (const r of rows) { const id = qid(r.x.value); if (!cBy.has(id)) cBy.set(id, []); cBy.get(id).push(r); }
+  }
+  // notorietà di ogni Stato (voci Wikipedia): distingue un regno da una piccola signoria
+  const stUsed = [...new Set(stP.map(p => p[1]))], stSl = new Map();
+  for (let i = 0; i < stUsed.length; i += 1500)
+    for (const r of await sparql(`SELECT ?s ?sl WHERE { VALUES ?s { ${stUsed.slice(i, i + 1500).map(q => 'wd:' + q).join(' ')} } ?s wikibase:sitelinks ?sl }`, true)) stSl.set(qid(r.s.value), +r.sl.value);
+  // per città: periodi da capitale di Stato (uniti per Stato) e inizio più antico tra tutte le entità
+  const capBy = new Map();
+  for (const [c, s, a, b] of stP) { if (!capBy.has(c)) capBy.set(c, []); capBy.get(c).push([a, b, s]); }
+  const minBy = new Map();
+  for (const [c, s, a, , pr, pres] of [...stP, ...anyP]) { if (pres) continue; const m = minBy.get(c); if (!m || a < m.y) minBy.set(c, { y: a, pr, ent: s }); }
+  const entIds = new Set([...stP.map(p => p[1]), ...[...cBy.keys()].filter(id => minBy.has(id)).map(id => minBy.get(id).ent)]);
+  const clab = await labels(new Set([...cBy.keys(), ...entIds]));
   const cf = [];
   for (const [id, rows] of cBy) {
     const c = point(rows[0].c.value); if (!c || !clab.get(id)) continue;   // senza coordinate terrestri o senza nome
     const inc = bestDate(rows, 't', 'prec'), att = bestDate(rows.map(r => ({ ...r, rank: null })), 'w', 'wprec');
-    // inizio = la più antica tra fondazione e prima attestazione
-    const st = inc && att ? (att.y < inc.y ? { ...att, k: 'a' } : { ...inc, k: 'f' }) : inc ? { ...inc, k: 'f' } : att ? { ...att, k: 'a' } : null;
+    // inizio = la più antica tra fondazione, prima attestazione e primo periodo documentato da capitale
+    let st = inc && att ? (att.y < inc.y ? { ...att, k: 'a' } : { ...inc, k: 'f' }) : inc ? { ...inc, k: 'f' } : att ? { ...att, k: 'a' } : null;
+    const mc = minBy.get(id);
+    if (mc && clab.get(mc.ent) && (!st || mc.y < rng(st.y, st.pr)[0])) st = { y: mc.y, pr: mc.pr, k: 'c', by: clab.get(mc.ent) };
     const en = bestDate(rows.map(r => ({ ...r, rank: null })), 'd', 'dprec');
+    // periodi da capitale di Stato: uniti quando si sovrappongono per lo stesso Stato
+    const cp = [];
+    for (const [a, b, s] of (capBy.get(id) || []).sort((x, y) => x[2].localeCompare(y[2]) || x[0] - y[0])) {
+      const last = cp[cp.length - 1], n = clab.get(s); if (!n) continue;
+      if (last && last[2] === n && a <= last[1]) { last[1] = Math.max(last[1], b); last[3] = Math.max(last[3], stSl.get(s) || 0); }
+      else cp.push([a, b, n, stSl.get(s) || 0]);
+    }
+    cp.sort((x, y) => x[0] - y[0]);
     cf.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c }, properties: {
       id, n: clab.get(id) || id, sl: +rows[0].sl.value,
-      ...(st ? { s: st.y, sp: st.pr, sk: st.k } : {}), ...(en ? { e: en.y + 1, ep: en.pr } : {}) } });
+      ...(st ? { s: st.y, sp: st.pr, sk: st.k, ...(st.by ? { sb: st.by } : {}) } : {}), ...(en ? { e: en.y + 1, ep: en.pr } : {}),
+      ...(cp.length ? { cp } : {}) } });
   }
   cf.sort((a, b) => b.properties.sl - a.properties.sl);
   await save('wd_cities.json', JSON.stringify({ type: 'FeatureCollection', features: cf }));

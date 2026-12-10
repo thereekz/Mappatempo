@@ -66,6 +66,12 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - Città: istanze di città, grande città, capitale, città antica, polis ecc. con almeno 25 voci Wikipedia.
   Inizio = la più antica tra fondazione (P571, con preferenza per il rango "preferito") e prima attestazione (P1249); fine = scioglimento (P576).
   Senza data documentata la città è mostrata solo dal 2020 (scelta prudente: non si inventano fondazioni).
+- Capitali (P36 con P580/P582): si aggiungono le capitali di Stati (P31 sottoclasse di Stato, Stato storico, paese…;
+  escluse le sole suddivisioni federali come cantoni e Länder). I periodi da capitale di qualsiasi entità (anche regioni)
+  servono come data minima di esistenza (`sk: 'c'`, entità in `sb`). Senza P580 si usa la fondazione dell'entità solo se
+  l'entità è terminata e ha avuto una sola capitale; per gli Stati esistenti la città è capitale "oggi" (2020–).
+  Nel file: `cp` = [inizio, fine esclusiva, nome Stato, voci Wikipedia dello Stato]. Nella mappa la capitale dell'anno
+  mostrato ha il bordo spesso; se lo Stato ha ≥ 40 voci Wikipedia anche punto grande sempre visibile (stato `cap` della feature).
 - Battaglie: battaglia, assedio, battaglia navale con coordinate e data (P585 o P580); conflitto da P361.
   Visibili per una finestra di anni dopo la data (5 / 15 / 30 / 60 anni secondo l'epoca), sbiadendo; la precisione della data (giorno … millennio) è rispettata.
 - Livelli "Città" e "Battaglie" nel pannello; compaiono nella ricerca per nome; nel link condivisibile sono `c` e `x` dentro `l=`.
