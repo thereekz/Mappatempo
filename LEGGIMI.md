@@ -144,13 +144,18 @@ File statici `app/data/wd_cities.json` e `app/data/wd_battles.json`, generati co
 - Link diretti: `#quiz=giorno`, `#quiz=anno`, `#quiz=stato`.
 
 ## Online
-**https://mappatempo.netlify.app/**
+**https://mappatempo.riccardoplaisant.workers.dev/**
 
 La cartella del progetto (`D:\Mappatempo`) è collegata al repository GitHub `thereekz/Mappatempo`,
-e Netlify ripubblica il sito a ogni aggiornamento del repository. Per aggiornare il sito:
+e Cloudflare (Workers & Pages, progetto `mappatempo`, piano gratuito) ripubblica il sito a ogni aggiornamento del repository.
+Per aggiornare il sito:
 1. modificare i file nella cartella;
 2. in GitHub Desktop scrivere un breve riassunto e premere **Commit to main**, poi **Push origin**;
-3. dopo circa un minuto il sito è aggiornato.
+3. dopo qualche minuto il sito è aggiornato (stato e registri in Cloudflare → Workers & Pages → mappatempo → Deployments).
 
-Non vengono pubblicati (`.gitignore`): `raw/` (dati originali, CShapes 2.0 supera i 25 MB; si riscaricano dalle fonti) e `.claude/`.
+La configurazione è in `wrangler.jsonc`: a ogni pubblicazione Cloudflare copia in `public/` solo `index.html`, `app/` e `LICENZE.md`, e pubblica quella cartella.
+Restano quindi fuori dal sito `tools/`, `LEGGIMI.md` e i file di configurazione.
+Non vanno nemmeno su GitHub (`.gitignore`): `raw/` (dati originali, CShapes 2.0 supera i 25 MB; si riscaricano dalle fonti), `.claude/`, `public/`.
+
+Il vecchio indirizzo https://mappatempo.netlify.app/ era su Netlify: non si aggiorna più da dicembre 2026 (crediti gratuiti esauriti).
 Licenze dei dati: vedi `LICENZE.md`.

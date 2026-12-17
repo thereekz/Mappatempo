@@ -60,8 +60,10 @@
 
     // riquadro con anno ed epoca, in basso a sinistra
     const pad = 14 * k, x = 16 * k;
+    // stesso carattere con le grazie della pagina (variabile --serif)
+    const SERIF = () => getComputedStyle(document.documentElement).getPropertyValue('--serif').trim() || 'Georgia, serif';
     const yTxt = fmtYear(year), era = $('eraLabel') ? $('eraLabel').textContent : '';
-    g.font = `700 ${42 * k}px "Cormorant Garamond", Georgia, serif`; const wYear = g.measureText(yTxt).width;
+    g.font = `700 ${42 * k}px ${SERIF()}`; const wYear = g.measureText(yTxt).width;
     g.font = `600 ${11 * k}px Inter, "Segoe UI", sans-serif`; const wEra = g.measureText(era.toUpperCase()).width;
     const boxW = Math.max(wYear, wEra, 90 * k) + pad * 2, boxH = 92 * k;
     const src = sourcesText();
@@ -72,7 +74,7 @@
     g.fillStyle = 'rgba(14,18,28,.78)'; roundRect(g, x, by, boxW, boxH, 12 * k); g.fill();
     g.fillStyle = '#e3b766'; g.font = `700 ${11 * k}px Inter, "Segoe UI", sans-serif`; g.textBaseline = 'alphabetic';
     g.fillText('MAPPATEMPO', x + pad, by + pad + 9 * k);
-    g.fillStyle = '#f3d9a4'; g.font = `700 ${42 * k}px "Cormorant Garamond", Georgia, serif`;
+    g.fillStyle = '#f3d9a4'; g.font = `700 ${42 * k}px ${SERIF()}`;
     g.fillText(yTxt, x + pad, by + pad + 50 * k);
     g.fillStyle = '#a29c8c'; g.font = `600 ${11 * k}px Inter, "Segoe UI", sans-serif`;
     g.fillText(era.toUpperCase(), x + pad, by + pad + 68 * k);
